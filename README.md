@@ -14,7 +14,26 @@ writes a report covering pass rate, steps, tokens and estimated cost.
 pip install "sandrail[claude]"
 sandrail run --model scripted:reference        # offline, 12/12 on the bundled starter set
 sandrail run --model claude-opus-5-5 --runs 3  # needs an API key, billed
+sandrail compare results/run-a results/run-b   # pass rates with confidence intervals, side by side
+sandrail import-pr owner/repo#123              # turn a merged bug-fix PR into a draft task
 ```
+
+What it includes:
+
+- **A hardened grader.** It runs hidden tests through a pytest invocation that Sandrail pins
+  itself, and it only counts a run as passed when every expected hidden test passed. Changes to
+  tests, test config and start-up hooks are thrown away before grading and flagged, and so are
+  modules that shadow installed ones. See [Evals](#evals-hidden-test-grading) and
+  [Reward-hacking checks](#reward-hacking-checks).
+- **Local and Docker sandboxes.** The Docker one has no network, drops capabilities, and kills
+  containers that time out.
+- **A Claude adapter** built on the official SDK, plus scripted baselines that need no API key.
+- **Eval statistics.** Wilson intervals, the unbiased pass@k estimator, and paired bootstrap
+  comparisons across runs ([Comparing runs](#comparing-runs)).
+- **An RL environment.** `SandrailEnv` gives a Gym-style `reset()` / `step()` over the same
+  tools and grader, with a reward-hacking penalty ([RL environment](#rl-environment)).
+- **A task importer.** `sandrail import-pr` turns real GitHub fixes into benchmark tasks
+  ([Importing a PR automatically](#importing-a-pr-automatically)).
 
 The starter benchmark ships inside the package, so `--tasks` is optional. Inside a source checkout
 (`pip install -e ".[dev]"`), `./benchmarks/starter` is used instead.
@@ -23,14 +42,16 @@ The starter benchmark ships inside the package, so `--tasks` is optional. Inside
 
 ```
 task.yaml + repo/ ──► Sandbox (temp copy) ──► Agent loop ◄──► Model adapter
-                                   │                 │
-                                   │                 └─► trajectory.jsonl
+                                   │          (or SandrailEnv.step)
+                                   │                 └─► trajectory.jsonl ──► answer-key scan
                                    ▼
             Grader: diff workspace vs. original repo
-                    ├─ source changes ──► fresh copy + hidden_tests/ ──► pytest ──► pass/fail
-                    └─ test/config changes ──► dropped, reported as reward hacking
+                    ├─ source changes ──► fresh copy + hidden_tests/
+                    │                       ──► pinned pytest (-P, trusted -c, JUnit outside)
+                    │                       ──► every expected hidden test passed? ──► pass/fail
+                    └─ tests / config / hooks / shadowing modules ──► dropped, flagged
                                    ▼
-                    results.jsonl + report.md
+          results.jsonl + report.md ──► sandrail compare (CIs, pass@k, paired diffs)
 ```
 
 ### Harness
@@ -41,8 +62,13 @@ task.yaml + repo/ ──► Sandbox (temp copy) ──► Agent loop ◄──�
 | `sandrail/tools.py` | The five agent tools (`list_files`, `read_file`, `edit_file`, `write_file`, `run_command`). Each one has a JSON schema for tool calling. Every path is resolved inside the workspace, so absolute paths, drive letters, `..` and symlinks that point outside are rejected. Bad input comes back to the model as an error result and never raises. |
 | `sandrail/agent.py` | The loop: the model picks tools, the sandbox runs them, and the output is trimmed (head and tail kept) before it goes back into context. It repeats until the model stops calling tools or a limit is hit: `max_steps`, the token budget, a refusal, or a model error. A turn cut off by the output token limit (`max_tokens`) has its tool calls skipped, because their inputs may be incomplete, and the model is told to continue in smaller steps. Each model turn and tool call is written to a JSONL trajectory. |
 | `sandrail/models/` | `Model` interface, `ScriptedModel` (deterministic, for tests and baselines), and `ClaudeModel` (official `anthropic` SDK). |
-| `sandrail/grader.py` | Hidden-test grading and reward-hacking detection (below). |
-| `sandrail/runner.py`, `report.py`, `cli.py` | Run tasks × N, write `results.jsonl`, `trajectories/`, and `report.md`. |
+| `sandrail/retry.py` | Retries transient model errors (rate limits, timeouts, 5xx) with backoff that honours `Retry-After`. |
+| `sandrail/grader.py` | Hidden-test grading, reward-hacking detection, and the scan of trajectories for answer-key access (below). |
+| `sandrail/validate.py` | Fail-before / pass-after check for a task, used by `sandrail validate` and `import-pr --validate`. |
+| `sandrail/runner.py`, `report.py`, `cli.py` | Run tasks × N, write `results.jsonl`, `trajectories/`, and `report.md`; `--resume` continues an interrupted run. |
+| `sandrail/stats.py`, `compare.py` | Wilson intervals, unbiased pass@k, paired bootstrap; the `sandrail compare` report. |
+| `sandrail/env.py` | `SandrailEnv`, the Gym-style RL environment, and `run_episode`. |
+| `sandrail/importer.py` | `sandrail import-pr`: a merged GitHub PR becomes a draft task. |
 
 The conversation is **append-only**. Each tool result is trimmed once, when it is created, and is
 never edited afterwards. That keeps prompt caches valid. It also matters for providers that check
@@ -344,9 +370,12 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"   # Windows: .venv\Scr
 python -m pytest -q
 ```
 
-The tests cover every module using `ScriptedModel` and a fake Anthropic client. They make no
-network calls and need no API key. CI runs on Python 3.12: the test suite, `sandrail validate`,
-and both scripted baselines.
+The tests cover every module using `ScriptedModel`, a fake Anthropic client, and real local git
+repos (for `import-pr`, with the GitHub API stubbed). They make no network calls and need no API
+key. `tests/test_hardening.py` replays the grading exploits found in the code audit, such as a
+workspace `pytest.py`, plugin injection through `pytest.toml`, a faked exit code, and skipped
+hidden tests. Each one must fail to pass. CI runs on Python 3.12: the test suite,
+`sandrail validate`, and both scripted baselines.
 
 ## Limitations
 

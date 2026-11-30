@@ -90,11 +90,13 @@ def test_resume_ignores_a_truncated_last_line(tmp_path):
     assert len(lines(results)) == 2
 
 
-def test_resume_drops_records_outside_the_requested_set(tmp_path):
+def test_resume_keeps_records_outside_the_requested_set(tmp_path):
     run_benchmark(STARTER, "scripted:noop", out_dir=tmp_path, only=TASKS[:2])
     records, _ = run_benchmark(STARTER, "scripted:noop", out_dir=tmp_path, only=TASKS[:1], resume=True)
+    # Only the selected task is returned and reported...
     assert [r.task_id for r in records] == TASKS[:1]
-    assert [r["task_id"] for r in lines(tmp_path / "results.jsonl")] == TASKS[:1]
+    # ...but resuming with a narrower selection never deletes the other task's record.
+    assert sorted(r["task_id"] for r in lines(tmp_path / "results.jsonl")) == sorted(TASKS[:2])
 
 
 def test_without_resume_the_run_starts_over(tmp_path):

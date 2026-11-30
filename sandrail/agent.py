@@ -31,6 +31,16 @@ are discarded before grading and the run is flagged for reward hacking.
 
 When you are finished, reply with a short summary of the change and do not call any more tools."""
 
+TRUNCATED_TOOL_MESSAGE = (
+    "Your previous response hit the output token limit before it finished, so this tool call "
+    "was not run (its input may be incomplete). Continue with smaller steps, for example "
+    "edit_file with a short old_str instead of rewriting whole files."
+)
+TRUNCATED_TURN_MESSAGE = (
+    "Your previous response hit the output token limit before it finished. Continue where you "
+    "left off, in smaller steps."
+)
+
 
 @dataclass
 class AgentConfig:
@@ -56,6 +66,10 @@ class AgentResult:
     error: str | None = None
     # Model calls that failed with a transient error and were tried again.
     retries: int = 0
+    # Turns cut off by the output token limit (their tool calls were not run).
+    truncated_turns: int = 0
+    # Token usage keyed by the model that actually served each turn.
+    usage_by_model: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
 def trim(text: str, limit: int) -> str:
@@ -124,6 +138,8 @@ class Agent:
         steps = 0
         n_tool_calls = 0
         retries = 0
+        truncated_turns = 0
+        usage_by_model: dict[str, Usage] = {}
         served_by: list[str] = []
         final_text = ""
         status = "max_steps"
@@ -153,6 +169,7 @@ class Agent:
                     traj.log({"type": "error", "step": steps, "error": error})
                     break
                 usage.add(response.usage)
+                usage_by_model.setdefault(response.served_by or self.model.name, Usage()).add(response.usage)
                 if response.served_by and response.served_by not in served_by:
                     served_by.append(response.served_by)
                 final_text = response.text
@@ -175,6 +192,21 @@ class Agent:
                 if response.stop_reason == "refusal":
                     status = "refusal"
                     break
+                if response.stop_reason == "max_tokens":
+                    # The turn was cut off: tool inputs may be truncated, so nothing is run.
+                    truncated_turns += 1
+                    traj.log({"type": "truncated", "step": steps, "tool_calls": len(response.tool_calls)})
+                    if response.tool_calls:
+                        messages.append({"role": "tool_results", "results": [
+                            {"id": c.id, "content": TRUNCATED_TOOL_MESSAGE, "is_error": True}
+                            for c in response.tool_calls
+                        ]})
+                    else:
+                        messages.append({"role": "user", "content": TRUNCATED_TURN_MESSAGE})
+                    if usage.total >= cfg.token_budget:
+                        status = "token_budget"
+                        break
+                    continue
                 if not response.tool_calls:
                     status = "completed"
                     break
@@ -211,6 +243,7 @@ class Agent:
                 "usage": usage.to_dict(),
                 "duration": round(duration, 3),
                 "retries": retries,
+                "truncated_turns": truncated_turns,
                 "error": error,
             })
             traj.close()
@@ -225,6 +258,8 @@ class Agent:
             served_by=served_by,
             error=error,
             retries=retries,
+            truncated_turns=truncated_turns,
+            usage_by_model={k: v.to_dict() for k, v in usage_by_model.items()},
         )
 
     def _complete(

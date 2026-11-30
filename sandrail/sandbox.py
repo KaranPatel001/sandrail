@@ -4,6 +4,11 @@
 ``subprocess`` under a timeout. ``DockerSandbox`` does the same copy but runs
 each command in a throwaway container with ``--network none`` and the
 workspace bind-mounted, which is the setting to use for untrusted models.
+
+Every sandbox also has an *outbox*: a directory outside the workspace that
+grading uses for its own files (the pinned pytest config and the JUnit
+report). Agent code is never run with the outbox as its working directory,
+and the agent is never told where it is.
 """
 
 from __future__ import annotations
@@ -15,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,9 +29,22 @@ from pathlib import Path
 IGNORED_DIRS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".venv", ".ruff_cache"}
 IGNORED_SUFFIXES = {".pyc", ".pyo"}
 
-# Environment variables whose names contain these fragments are scrubbed
-# before a command runs, so an agent cannot read API keys from the host.
-_SECRET_FRAGMENTS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL")
+# Only these host environment variables reach sandboxed commands (an
+# allowlist: anything else, including API keys, tokens, SSH agent sockets and
+# database URLs, stays on the host).
+ENV_ALLOWLIST = frozenset({
+    "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
+    "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+    "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "COMMONPROGRAMFILES",
+    "USERNAME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TERM", "TZ", "SHELL",
+    "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS", "VIRTUAL_ENV",
+    "PYTHONIOENCODING", "PYTHONUTF8",
+})
+
+# How long to wait for output pipes after a timed-out command was killed.
+_KILL_GRACE = 5.0
+# Docker reserves exit codes 125-127 for its own failures (bad flags, missing image, ...).
+DOCKER_ERROR_CODES = frozenset({125, 126, 127})
 
 
 @dataclass
@@ -60,7 +79,7 @@ def scrubbed_env() -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
-        if not any(fragment in k.upper() for fragment in _SECRET_FRAGMENTS)
+        if k.upper() in ENV_ALLOWLIST or k.upper().startswith("LC_")
     }
     # Make `python` resolve to the interpreter running Sandrail, so tasks get
     # the same pytest install without depending on the host PATH order.
@@ -77,7 +96,19 @@ class Sandbox(ABC):
         self.source = Path(source)
         self._tmp = tempfile.mkdtemp(prefix="sandrail-")
         self.workspace = Path(self._tmp) / "workspace"
+        self.outbox = Path(self._tmp) / f"outbox-{uuid.uuid4().hex[:12]}"
+        self.outbox.mkdir()
         copy_repo(self.source, self.workspace)
+
+    @property
+    def outbox_in_command(self) -> str:
+        """The outbox path as commands run by this sandbox see it."""
+        return str(self.outbox)
+
+    @property
+    def workspace_in_command(self) -> str:
+        """The workspace path as commands run by this sandbox see it."""
+        return str(self.workspace)
 
     @abstractmethod
     def run(self, command: str, timeout: float = 60.0) -> CommandResult:
@@ -103,9 +134,12 @@ def _kill_tree(proc: subprocess.Popen) -> None:
     else:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             pass
-    proc.kill()
+    try:
+        proc.kill()
+    except OSError:
+        pass
 
 
 class LocalSandbox(Sandbox):
@@ -113,7 +147,11 @@ class LocalSandbox(Sandbox):
 
     This isolates the filesystem view (the agent edits a copy) but not the
     process: commands still have host network and can read outside the
-    workspace. Use ``DockerSandbox`` when that matters.
+    workspace, including Sandrail's own install. Use ``DockerSandbox`` when
+    that matters.
+
+    Output goes to files rather than pipes, so a background process that
+    inherits the command's stdout cannot hold the call open past its timeout.
     """
 
     def run(self, command: str, timeout: float = 60.0) -> CommandResult:
@@ -121,41 +159,65 @@ class LocalSandbox(Sandbox):
         kwargs: dict = {}
         if sys.platform != "win32":
             kwargs["start_new_session"] = True
-        proc = subprocess.Popen(
-            command,
-            shell=True,
-            cwd=self.workspace,
-            env=scrubbed_env(),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            stdin=subprocess.DEVNULL,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            **kwargs,
-        )
-        try:
-            stdout, stderr = proc.communicate(timeout=timeout)
+        log_dir = Path(self._tmp)
+        tag = uuid.uuid4().hex[:8]
+        out_path, err_path = log_dir / f"stdout-{tag}", log_dir / f"stderr-{tag}"
+        with out_path.open("wb") as out, err_path.open("wb") as err:
+            proc = subprocess.Popen(
+                command,
+                shell=True,
+                cwd=self.workspace,
+                env=scrubbed_env(),
+                stdout=out,
+                stderr=err,
+                stdin=subprocess.DEVNULL,
+                **kwargs,
+            )
             timed_out = False
-        except subprocess.TimeoutExpired:
-            _kill_tree(proc)
-            stdout, stderr = proc.communicate()
-            timed_out = True
+            try:
+                proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                _kill_tree(proc)
+                try:
+                    proc.wait(timeout=_KILL_GRACE)
+                except subprocess.TimeoutExpired:
+                    pass
+        stdout = _read_text(out_path)
+        stderr = _read_text(err_path)
+        for p in (out_path, err_path):
+            try:
+                p.unlink()
+            except OSError:
+                pass  # still held open by an orphaned process on Windows; removed with the sandbox
         return CommandResult(
-            exit_code=proc.returncode if not timed_out else -1,
-            stdout=stdout or "",
-            stderr=stderr or "",
+            exit_code=-1 if timed_out else proc.returncode,
+            stdout=stdout,
+            stderr=stderr,
             timed_out=timed_out,
             duration=time.monotonic() - start,
         )
 
 
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_bytes().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 class DockerSandbox(Sandbox):
     """Runs each command in a fresh container with no network access.
 
-    The workspace is bind-mounted at ``/workspace``. The image must already
-    contain Python and pytest (see ``docker/Dockerfile``).
+    The workspace is bind-mounted at ``/workspace`` and the outbox at
+    ``/sandrail-out``. Containers run without capabilities, cannot gain
+    privileges, run as the host user on POSIX (so files they create stay
+    removable), and are named so a timed-out one can be killed: killing the
+    ``docker`` client alone leaves the container running. The image must
+    already contain Python and pytest (see ``docker/Dockerfile``).
     """
+
+    OUTBOX_MOUNT = "/sandrail-out"
 
     def __init__(
         self,
@@ -170,16 +232,28 @@ class DockerSandbox(Sandbox):
         self.memory = memory
         self.cpus = cpus
         self.docker = docker
+        self._containers: set[str] = set()
+
+    @property
+    def outbox_in_command(self) -> str:
+        return self.OUTBOX_MOUNT
+
+    @property
+    def workspace_in_command(self) -> str:
+        return "/workspace"
 
     @staticmethod
     def available(docker: str = "docker") -> bool:
         return shutil.which(docker) is not None
 
-    def docker_args(self, command: str) -> list[str]:
-        return [
+    def docker_args(self, command: str, name: str | None = None) -> list[str]:
+        args = [
             self.docker,
             "run",
             "--rm",
+            "--init",
+            "--name",
+            name or f"sandrail-{uuid.uuid4().hex[:12]}",
             "--network",
             "none",
             "--memory",
@@ -188,23 +262,41 @@ class DockerSandbox(Sandbox):
             self.cpus,
             "--pids-limit",
             "256",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+        ]
+        if hasattr(os, "getuid"):
+            args += ["--user", f"{os.getuid()}:{os.getgid()}"]
+        args += [
             "-v",
             f"{self.workspace.resolve()}:/workspace",
+            "-v",
+            f"{self.outbox.resolve()}:{self.OUTBOX_MOUNT}",
             "-w",
             "/workspace",
             "-e",
             "PYTHONDONTWRITEBYTECODE=1",
+            "-e",
+            "HOME=/tmp",
             self.image,
             "sh",
             "-c",
             command,
         ]
+        return args
+
+    def _kill(self, name: str) -> None:
+        subprocess.run([self.docker, "kill", name], capture_output=True, check=False)
 
     def run(self, command: str, timeout: float = 60.0) -> CommandResult:
         start = time.monotonic()
+        name = f"sandrail-{uuid.uuid4().hex[:12]}"
+        self._containers.add(name)
         try:
             proc = subprocess.run(
-                self.docker_args(command),
+                self.docker_args(command, name),
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -213,6 +305,7 @@ class DockerSandbox(Sandbox):
                 check=False,
             )
         except subprocess.TimeoutExpired as exc:
+            self._kill(name)
             return CommandResult(
                 exit_code=-1,
                 stdout=_as_text(exc.stdout),
@@ -220,12 +313,22 @@ class DockerSandbox(Sandbox):
                 timed_out=True,
                 duration=time.monotonic() - start,
             )
+        finally:
+            self._containers.discard(name)
+        stderr = proc.stderr or ""
+        if proc.returncode in DOCKER_ERROR_CODES and "docker" in stderr.lower():
+            stderr += "\n[sandrail: docker itself failed to run this command; is the image built?]"
         return CommandResult(
             exit_code=proc.returncode,
             stdout=proc.stdout or "",
-            stderr=proc.stderr or "",
+            stderr=stderr,
             duration=time.monotonic() - start,
         )
+
+    def close(self) -> None:
+        for name in list(self._containers):
+            self._kill(name)
+        super().close()
 
 
 def _as_text(value: str | bytes | None) -> str:

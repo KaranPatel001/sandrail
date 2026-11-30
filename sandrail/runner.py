@@ -10,8 +10,8 @@ from typing import Callable
 
 from .agent import Agent, AgentConfig
 from .baselines import BASELINES
-from .grader import grade
-from .models.base import Model
+from .grader import grade, scan_trajectory
+from .models.base import Model, Usage
 from .pricing import estimate_cost
 from .report import write_report
 from .sandbox import make_sandbox
@@ -65,6 +65,10 @@ class RunRecord:
     served_by: list[str] = field(default_factory=list)
     error: str | None = None
     retries: int = 0
+    truncated_turns: int = 0
+    hidden_expected: int = 0
+    hidden_passed: int = 0
+    notes: list[str] = field(default_factory=list)
 
     def to_json(self) -> str:
         return json.dumps(self.__dict__, ensure_ascii=False)
@@ -83,29 +87,70 @@ def run_one(
     with make_sandbox(sandbox_kind, task.repo_dir) as sb:
         agent = Agent(model, config)
         result = agent.run(task.prompt(), sb, traj_path, meta={"task_id": task.id, "run": run_index})
-        graded = grade(task, sb.workspace, lambda src: make_sandbox(sandbox_kind, src))
+        status, notes = result.status, []
+        try:
+            graded = grade(task, sb.workspace, lambda src: make_sandbox(sandbox_kind, src))
+        except Exception as exc:  # one broken workspace must not end the benchmark
+            graded = None
+            status = "grade_error"
+            notes.append(f"grading failed: {type(exc).__name__}: {exc}")
+    flags = list(graded.flags) if graded else []
+    flags += scan_trajectory(_read_events(traj_path))
+    cost = _cost(model.name, result.usage, result.usage_by_model)
     return RunRecord(
         task_id=task.id,
         run=run_index,
         model=model.name,
-        status=result.status,
+        status=status,
         steps=result.steps,
         tool_calls=result.tool_calls,
         usage=result.usage.to_dict(),
-        cost_usd=estimate_cost(model.name, result.usage),
+        cost_usd=cost,
         duration=round(result.duration, 3),
-        passed=graded.passed,
-        flagged=graded.flagged,
-        flags=[f.__dict__ for f in graded.flags],
-        tests_passed=graded.tests_passed,
-        tests_failed=graded.tests_failed,
-        applied=graded.applied,
-        discarded=graded.discarded,
+        passed=bool(graded and graded.passed),
+        flagged=bool(flags),
+        flags=[f.__dict__ for f in flags],
+        tests_passed=graded.tests_passed if graded else 0,
+        tests_failed=graded.tests_failed if graded else 0,
+        applied=graded.applied if graded else [],
+        discarded=graded.discarded if graded else [],
         trajectory=traj_path.relative_to(out_dir).as_posix(),
         served_by=result.served_by,
         error=result.error,
         retries=result.retries,
+        truncated_turns=result.truncated_turns,
+        hidden_expected=graded.hidden_expected if graded else 0,
+        hidden_passed=graded.hidden_passed if graded else 0,
+        notes=notes + (graded.notes if graded else []),
     )
+
+
+def _read_events(path: Path) -> list[dict]:
+    events = []
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                continue
+    except OSError:
+        pass
+    return events
+
+
+def _cost(requested: str, usage: Usage, by_model: dict[str, dict[str, int]]) -> float | None:
+    """Price each turn at the rate of the model that served it (fallbacks included)."""
+    if not by_model:
+        return estimate_cost(requested, usage)
+    total = 0.0
+    for name, u in by_model.items():
+        part = estimate_cost(name, Usage(**u))
+        if part is None:
+            part = estimate_cost(requested, Usage(**u))
+        if part is None:
+            return None
+        total += part
+    return total
 
 
 def load_records(results_path: Path) -> list[RunRecord]:
@@ -144,7 +189,7 @@ def run_benchmark(
 
     With ``resume=True`` and an ``out_dir`` holding an earlier ``results.jsonl``,
     runs already recorded there are kept and skipped. Runs that ended in
-    ``model_error`` are not kept: the provider failed, not the model, so they
+    ``model_error`` or ``grade_error`` are not kept: the provider failed, not the model, so they
     are run again.
     """
     if resume and out_dir is None:
@@ -161,15 +206,20 @@ def run_benchmark(
     results_path = out_dir / "results.jsonl"
     wanted = {(task.id, i) for task in tasks for i in range(1, runs + 1)}
     done: dict[tuple[str, int], RunRecord] = {}
+    # Records outside this invocation's selection (other tasks or runs) stay in the
+    # file untouched, so resuming with a narrower --task/--runs never loses data.
+    unselected: list[RunRecord] = []
     if resume:
         for record in load_records(results_path):
             key = (record.task_id, record.run)
-            if key in wanted and record.status != "model_error":
+            if key not in wanted:
+                unselected.append(record)
+            elif record.status not in ("model_error", "grade_error"):
                 done[key] = record
 
-    # Rewrite the file with only the kept records, then append as runs finish.
+    # Rewrite the file with the kept records, then append as runs finish.
     with results_path.open("w", encoding="utf-8") as fh:
-        for record in done.values():
+        for record in [*unselected, *done.values()]:
             fh.write(record.to_json() + "\n")
         fh.flush()
         for task in tasks:

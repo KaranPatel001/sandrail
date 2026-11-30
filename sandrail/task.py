@@ -16,6 +16,8 @@ from pathlib import Path
 
 import yaml
 
+PYTEST_PREFIX = "python -m pytest"
+# The grader keeps the arguments after PYTEST_PREFIX and runs its own pinned pytest invocation.
 DEFAULT_TEST_COMMAND = "python -m pytest -q -p no:cacheprovider"
 
 
@@ -88,12 +90,15 @@ def load_task(root: Path) -> Task:
         raise ValueError(f"{root}: missing repo/ directory")
     if not (root / "hidden_tests").is_dir():
         raise ValueError(f"{root}: missing hidden_tests/ directory")
+    test_command = str(spec.get("test_command", DEFAULT_TEST_COMMAND)).strip()
+    if test_command != PYTEST_PREFIX and not test_command.startswith(PYTEST_PREFIX + " "):
+        raise ValueError(f"{root / 'task.yaml'}: test_command must start with {PYTEST_PREFIX!r}")
     return Task(
         id=str(spec["id"]),
         title=str(spec["title"]),
         instruction=str(spec["instruction"]),
         root=root,
-        test_command=str(spec.get("test_command", DEFAULT_TEST_COMMAND)),
+        test_command=test_command,
         timeout=float(spec.get("timeout", 120)),
         difficulty=str(spec.get("difficulty", "easy")),
         tags=list(spec.get("tags", [])),

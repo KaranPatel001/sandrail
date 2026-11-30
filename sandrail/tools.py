@@ -156,7 +156,7 @@ def write_file(sb: Sandbox, args: dict[str, Any]) -> ToolResult:
 
 def make_run_command(default_timeout: float, max_timeout: float) -> Callable[[Sandbox, dict[str, Any]], ToolResult]:
     def run_command(sb: Sandbox, args: dict[str, Any]) -> ToolResult:
-        timeout = min(float(args.get("timeout", default_timeout)), max_timeout)
+        timeout = max(1.0, min(float(args.get("timeout", default_timeout)), max_timeout))
         result = sb.run(args["command"], timeout=timeout)
         body = result.output or "(no output)"
         return ToolResult(f"exit code: {result.exit_code}\n{body}", is_error=result.exit_code != 0)

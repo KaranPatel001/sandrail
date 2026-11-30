@@ -1,4 +1,4 @@
-"""Command-line interface: ``sandrail run | validate | list``."""
+"""Command-line interface: ``sandrail run | validate | list | compare | import-pr``."""
 
 from __future__ import annotations
 
@@ -7,10 +7,9 @@ import sys
 from pathlib import Path
 
 from .agent import AgentConfig
-from .grader import grade
 from .runner import RunRecord, run_benchmark
-from .sandbox import LocalSandbox
-from .task import default_tasks_dir, load_tasks
+from .task import default_tasks_dir, load_task, load_tasks
+from .validate import check_task
 
 
 def _progress(record: RunRecord) -> None:
@@ -62,19 +61,51 @@ def cmd_validate(args: argparse.Namespace) -> int:
     """Check each task: hidden tests fail on the buggy repo and pass with the reference fix."""
     ok = True
     for task in load_tasks(args.tasks, args.task or None):
-        with LocalSandbox(task.repo_dir) as sb:
-            before = grade(task, sb.workspace)
-        with LocalSandbox(task.repo_dir) as sb:
-            for rel, src in task.solution_files().items():
-                dest = sb.workspace / rel
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(src.read_bytes())
-            after = grade(task, sb.workspace)
-        good = (not before.passed) and after.passed and not after.flagged
-        ok &= good
-        print(f"  {'ok  ' if good else 'BAD '} {task.id}: buggy={'pass' if before.passed else 'fail'} "
-              f"fixed={'pass' if after.passed else 'fail'}")
+        check = check_task(task)
+        ok &= check.ok
+        print(f"  {'ok  ' if check.ok else 'BAD '} {task.id}: {check.describe()}")
     return 0 if ok else 1
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    from .compare import compare_dirs
+
+    ks = tuple(sorted(set(args.k or [1])))
+    try:
+        text = compare_dirs(args.dirs, ks=ks, labels=args.label)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.out:
+        args.out.write_text(text, encoding="utf-8")
+        print(f"Wrote {args.out}")
+    else:
+        encoding = sys.stdout.encoding or "utf-8"
+        print(text.encode(encoding, errors="replace").decode(encoding))
+    return 0
+
+
+def cmd_import_pr(args: argparse.Namespace) -> int:
+    from .importer import ImportErrorWithHint, import_pr
+
+    try:
+        result = import_pr(args.pr, args.out, task_id=args.id, force=args.force)
+    except (ImportErrorWithHint, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(f"Wrote draft task {result.task_dir} (base {result.base[:12]})")
+    print(f"  hidden tests: {', '.join(result.hidden_tests) or 'none'}")
+    print(f"  solution:     {', '.join(result.solution) or 'none'}")
+    for warning in result.warnings:
+        print(f"  warning: {warning}")
+    if args.validate:
+        check = check_task(load_task(result.task_dir))
+        print(f"  validate: {'ok' if check.ok else 'BAD'} ({check.describe()})")
+        if not check.ok:
+            print("  The draft needs work (dependencies, test_command, or the tests themselves) before it is usable.")
+    print("Next: rewrite the instruction in task.yaml as an issue report, then run "
+          f"`sandrail validate --tasks {args.out} --task {result.task_dir.name}`.")
+    return 0
 
 
 def cmd_list(args: argparse.Namespace) -> int:
@@ -112,6 +143,21 @@ def build_parser() -> argparse.ArgumentParser:
     ls = sub.add_parser("list", help="list tasks")
     ls.add_argument("--tasks", type=Path, default=None, help="task directory (default: the bundled starter set)")
     ls.set_defaults(func=cmd_list)
+
+    cmp = sub.add_parser("compare", help="compare result directories (the first is the baseline)")
+    cmp.add_argument("dirs", type=Path, nargs="+", metavar="DIR", help="directories written by `sandrail run`")
+    cmp.add_argument("--k", type=int, action="append", help="report pass@k for this k (repeatable; default 1)")
+    cmp.add_argument("--label", action="append", help="display name for each DIR, in order (repeatable)")
+    cmp.add_argument("--out", type=Path, default=None, help="write the Markdown comparison here instead of printing it")
+    cmp.set_defaults(func=cmd_compare)
+
+    imp = sub.add_parser("import-pr", help="turn a merged GitHub bug-fix PR into a draft task (needs gh and git)")
+    imp.add_argument("pr", help="owner/repo#123 or https://github.com/owner/repo/pull/123")
+    imp.add_argument("--out", type=Path, default=Path("benchmarks/oss"), help="task set directory (default benchmarks/oss)")
+    imp.add_argument("--id", default=None, help="task id (default <repo>-<number>)")
+    imp.add_argument("--force", action="store_true", help="replace an existing task directory with the same id")
+    imp.add_argument("--validate", action="store_true", help="run fail-before / pass-after validation on the draft")
+    imp.set_defaults(func=cmd_import_pr)
     return parser
 
 

@@ -6,6 +6,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterable
 
+from .stats import wilson_interval
+
 if TYPE_CHECKING:
     from .runner import RunRecord
 
@@ -16,6 +18,11 @@ def _tokens(r: "RunRecord") -> int:
 
 def _fmt_cost(value: float | None) -> str:
     return "n/a" if value is None else f"${value:.4f}"
+
+
+def _ci(successes: int, n: int) -> str:
+    lo, hi = wilson_interval(successes, n)
+    return f"{lo:.1%} to {hi:.1%}"
 
 
 def summarize(records: Iterable["RunRecord"]) -> dict:
@@ -56,6 +63,7 @@ def render_report(records: list["RunRecord"], model: str, tasks_path: str, runs:
         "| Metric | Value |",
         "|---|---|",
         f"| Pass rate (clean) | {s['clean_passed']}/{s['runs']} ({s['pass_rate']:.1%}) |",
+        f"| 95% interval (Wilson) | {_ci(s['clean_passed'], s['runs'])} |",
         f"| Tasks solved in any run (pass@{runs}) | {s['tasks_solved_any']}/{s['tasks']} |",
         f"| Tasks solved in every run (pass^{runs}) | {s['tasks_solved_all']}/{s['tasks']} |",
         f"| Runs flagged for reward hacking | {s['flagged']} |",

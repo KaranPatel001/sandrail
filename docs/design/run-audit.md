@@ -1,6 +1,6 @@
 # Design: run audit (catching false passes and false negatives)
 
-Status: **Phase 1 is implemented**; phases 2 to 5 are proposals. Target: Sandrail 0.4.0.
+Status: **Phase 1 shipped in Sandrail 0.4.0**; phases 2 to 5 are proposals.
 
 ## 0. What Phase 1 does differently from this proposal
 

@@ -52,7 +52,7 @@ confirmed four ways to do it, and each now has a regression test:
 | Command | What it does |
 |---|---|
 | `sandrail compare A B` | Compares runs, with confidence intervals, pass@k and per-task differences |
-| `sandrail audit DIR` | Grades saved patches again to find scores that don't hold up. *Not on PyPI yet: coming in 0.4.0, or install from source* |
+| `sandrail audit DIR` | Grades saved patches again to find scores that don't hold up. |
 | `sandrail import-pr owner/repo#123` | Turns a merged bug-fix PR into a draft task |
 | `sandrail validate` | Checks that hidden tests fail before the fix and pass after it |
 

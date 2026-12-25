@@ -1,0 +1,25 @@
+name: Bug report
+description: Something crashes or gives the wrong result
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include the command you ran and the full output.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Versions
+      placeholder: Sandrail 0.3.0, Python 3.12, Windows 11, local sandbox
+    validations:
+      required: true

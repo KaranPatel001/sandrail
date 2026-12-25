@@ -1,0 +1,22 @@
+name: Suggest a task
+description: Propose a real bug fix for the benchmark
+labels: [benchmark]
+body:
+  - type: input
+    id: pr
+    attributes:
+      label: Link to the merged pull request
+    validations:
+      required: true
+  - type: input
+    id: license
+    attributes:
+      label: Project license
+      placeholder: MIT
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it a good task?
+      description: For example, what makes the bug hard to find, and whether its tests run offline.

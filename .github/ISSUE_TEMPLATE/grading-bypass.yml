@@ -1,0 +1,32 @@
+name: Grading bypass
+description: A run passes without fixing the bug, or a correct fix fails
+labels: [grading]
+body:
+  - type: textarea
+    id: patch
+    attributes:
+      label: The changes that cause it
+      description: The files the agent added or changed. A diff is fine.
+      render: diff
+    validations:
+      required: true
+  - type: input
+    id: task
+    attributes:
+      label: Task
+      placeholder: lru-get-recency
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did Sandrail report, and what should it have reported?
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Versions
+      placeholder: Sandrail 0.3.0, Python 3.12, Ubuntu 24.04, docker sandbox
+    validations:
+      required: true

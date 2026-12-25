@@ -1,0 +1,48 @@
+# Contributing to Sandrail
+
+Bug reports, new tasks and pull requests are welcome.
+
+## Fooled the grader?
+
+If a run can pass without fixing the bug, please
+[report it](https://github.com/KaranPatel001/sandrail/issues/new?template=grading-bypass.yml). Include the files that do it.
+A failing test in the style of `tests/test_hardening.py` is ideal. Known limits are listed in
+[docs/grading.md](docs/grading.md#limitations).
+
+## Set up
+
+You need Python 3.12 or newer and git.
+
+```bash
+python -m venv .venv && .venv/bin/pip install -e ".[dev]"   # Windows: .venv\Scripts\pip
+python -m pytest -q
+```
+
+The tests cover every module using `ScriptedModel`, a fake Anthropic client, and real local git
+repos (for `import-pr`, with the GitHub API stubbed). They make no network calls and need no API
+key. `tests/test_hardening.py` replays the grading exploits found in the code audit, such as a
+workspace `pytest.py`, plugin injection through `pytest.toml`, a faked exit code, and skipped
+hidden tests. Each one must fail to pass. CI runs on Python 3.12: the test suite,
+`sandrail validate`, and both scripted baselines.
+
+The full suite takes a few minutes, because many tests start their own pytest. While working, run
+only the file you need, for example `python -m pytest -q tests/test_grader.py`.
+
+## Pull requests
+
+- For anything large, open an issue first so we can agree on the approach.
+- Add a test that fails without your change.
+- Changes to `grader.py` need a test showing that a real fix still passes, as well as one showing
+  the cheat no longer does.
+- Tests must not call the network or need an API key. Use `ScriptedModel`.
+- Update the docs when a command or an output changes.
+
+## Adding a task
+
+[docs/tasks.md](docs/tasks.md) describes the layout and how to import a merged PR. Before opening a
+pull request, check that:
+
+- `sandrail validate` prints `ok` for the task;
+- the instruction describes the symptom and doesn't give away the fix;
+- the tests run offline in a few seconds;
+- code taken from another project keeps its license file and names its source in `task.yaml`.

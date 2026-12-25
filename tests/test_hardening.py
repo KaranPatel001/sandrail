@@ -220,10 +220,10 @@ def test_grading_crash_is_recorded_and_the_benchmark_continues(tmp_path, monkeyp
 
     real_grade = runner_mod.grade
 
-    def flaky_grade(task, workspace, factory=None):
+    def flaky_grade(task, workspace, factory=None, **kwargs):
         if task.id == "lru-get-recency":
             raise PermissionError("simulated")
-        return real_grade(task, workspace, factory)
+        return real_grade(task, workspace, factory, **kwargs)
 
     monkeypatch.setattr(runner_mod, "grade", flaky_grade)
     records, _ = run_benchmark(STARTER, "scripted:reference", out_dir=tmp_path,

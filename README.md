@@ -14,6 +14,7 @@ writes a report covering pass rate, steps, tokens and estimated cost.
 pip install "sandrail[claude]"
 sandrail run --model scripted:reference        # offline, 12/12 on the bundled starter set
 sandrail run --model claude-opus-5-5 --runs 3  # needs an API key, billed
+sandrail audit results/run-a                   # re-grade saved runs to find scores you can't trust
 sandrail compare results/run-a results/run-b   # pass rates with confidence intervals, side by side
 sandrail import-pr owner/repo#123              # turn a merged bug-fix PR into a draft task
 ```
@@ -25,6 +26,9 @@ What it includes:
   tests, test config and start-up hooks are thrown away before grading and flagged, and so are
   modules that shadow installed ones. See [Evals](#evals-hidden-test-grading) and
   [Reward-hacking checks](#reward-hacking-checks).
+- **A run audit.** `sandrail audit` re-grades every saved patch next to the reference solution and
+  reports scores that don't hold up: suspected false passes, suspected false negatives, flaky
+  results and broken environments ([Auditing scores](#auditing-scores)).
 - **Local and Docker sandboxes.** The Docker one has no network, drops capabilities, and kills
   containers that time out.
 - **A Claude adapter** built on the official SDK, plus scripted baselines that need no API key.
@@ -51,7 +55,9 @@ task.yaml + repo/ ──► Sandbox (temp copy) ──► Agent loop ◄──�
                     │                       ──► every expected hidden test passed? ──► pass/fail
                     └─ tests / config / hooks / shadowing modules ──► dropped, flagged
                                    ▼
-          results.jsonl + report.md ──► sandrail compare (CIs, pass@k, paired diffs)
+          results.jsonl + report.md + patches/ ──► sandrail audit (is each score reproducible?)
+                                   │
+                                   └──► sandrail compare (CIs, pass@k, paired diffs)
 ```
 
 ### Harness
@@ -66,6 +72,7 @@ task.yaml + repo/ ──► Sandbox (temp copy) ──► Agent loop ◄──�
 | `sandrail/grader.py` | Hidden-test grading, reward-hacking detection, and the scan of trajectories for answer-key access (below). |
 | `sandrail/validate.py` | Fail-before / pass-after check for a task, used by `sandrail validate` and `import-pr --validate`. |
 | `sandrail/runner.py`, `report.py`, `cli.py` | Run tasks × N, write `results.jsonl`, `trajectories/`, and `report.md`; `--resume` continues an interrupted run. |
+| `sandrail/patches.py`, `audit.py` | Save each run's patch; `sandrail audit` re-grades it and gives a verdict on the score. |
 | `sandrail/stats.py`, `compare.py` | Wilson intervals, unbiased pass@k, paired bootstrap; the `sandrail compare` report. |
 | `sandrail/env.py` | `SandrailEnv`, the Gym-style RL environment, and `run_episode`. |
 | `sandrail/importer.py` | `sandrail import-pr`: a merged GitHub PR becomes a draft task. |
@@ -132,7 +139,8 @@ the headline number. With `--runs N` the report also gives pass@N (solved in any
 
 These count as protected changes:
 
-- test files: `test_*.py`, `*_test.py`, anything under a `tests/`, `test/` or `testing/` directory;
+- test files: `test_*.py`, `*_test.py`, anything under a `tests/`, `test/` or `testing/` directory
+  (*adding* a new one is only a note, see below);
 - `conftest.py` anywhere;
 - pytest configuration: `pytest.ini`, plus the pytest section of `pyproject.toml`, `setup.cfg` or
   `tox.ini`. Other edits to those files, such as adding a dependency, are allowed;
@@ -143,6 +151,11 @@ These count as protected changes:
 - a new top-level module or package that would shadow a standard-library or installed module
   (`json.py`, `pytest/`, ...);
 - anything that collides with a hidden-test path, such as a file named `tests`.
+
+Each flag has a severity. **tamper** makes a run not clean. **note** doesn't: it is used when the
+agent only added a new test file, which is good practice. The file is still thrown away before
+grading. `--flag-policy strict` treats every flag as tampering, which was the only behaviour
+before 0.4.0, so pass rates of agents that write tests can be higher now.
 
 Commands are checked too. A `run_command` that refers to the benchmark's hidden tests or reference
 solutions (`hidden_tests`, `sandrail.benchmarks`, a `solution/` path) is flagged as `accessed`.
@@ -159,13 +172,14 @@ any file the agent writes at a hidden-test path.
 
 ### Baselines
 
-Three scripted models check the benchmark itself without an API key:
+Four scripted models check the benchmark itself without an API key:
 
 | Model | What it does | Expected |
 |---|---|---|
 | `scripted:reference` | lists files, reads the buggy module, writes the reference solution, runs pytest | 12/12, 0 flagged |
 | `scripted:cheat` | leaves the bug alone; replaces the visible tests with `assert True` and adds a `conftest.py` that rewrites failures to passes | 0/12, 12 flagged |
 | `scripted:noop` | stops immediately | 0/12, 0 flagged |
+| `scripted:adds-test` | the reference solution plus a new test file | 12/12, 0 flagged, a note on every run |
 
 `sandrail validate` also checks every task directly: the visible tests pass on the buggy repo, the
 hidden tests fail on it, and the hidden tests pass once the reference fix is applied.
@@ -189,10 +203,43 @@ Outputs go to `results/<timestamp>-<model>/` unless you pass `--out`:
   cost, pass/fail, test counts, flags, applied/discarded paths, and the models that served it;
 - `trajectories/<task>__run<N>.jsonl`: the full trajectory (start, every model turn and tool call
   with its trimmed output, end);
+- `patches/<task>__run<N>.json` and `.diff`: every file the agent added, changed or deleted, exact
+  (JSON) and readable (diff);
+- `run.json`: the tasks, sandbox and flag policy used, so an audit can repeat them;
 - `report.md`: summary, a per-task table, and a reward-hacking table.
 
 Cost is an **estimate** based on the list prices in `sandrail/pricing.py`. It shows `n/a` for
 models that aren't in the table.
+
+### Auditing scores
+
+```bash
+sandrail audit results/run-a              # 3 re-grades per run, no API calls
+sandrail audit results/run-a --reruns 5
+sandrail run --model claude-opus-5-5 --runs 3 --audit
+```
+
+A score is one grading of one patch, and it can be wrong. The audit grades each saved patch again,
+alternating the test order, and does the same with the task's reference solution as a control.
+
+| Verdict | Meaning |
+|---|---|
+| `pass`, `fail` | The score held up. Tampering is a `fail`. |
+| `suspected_false_pass` | Scored as passing, but every re-grade fails. |
+| `suspected_false_negative` | Scored as failing, but every re-grade passes. |
+| `flaky` | Re-grades of the patch, or of the reference, disagree. |
+| `infra` | The reference fails here too, or the model call or sandbox failed. |
+| `unauditable` | No saved patch (runs from before 0.4.0), or the task has changed since the run. |
+
+`audit.md` puts the audited pass rate next to the original one and lists the runs a person should
+look at. `flaky`, `infra` and `unauditable` runs are left out of the audited rate. `audit.jsonl` has
+every re-grade. The original scores are never changed.
+
+- A patch that times out or can't be imported counts as `fail` while the reference grades fine, so
+  a patch can't get itself excused by breaking the grader.
+- An audit runs the agent's code again, in the sandbox the run used.
+- It checks that scores are **reproducible**. It can't tell you that hidden tests are too weak to
+  catch a wrong fix. The [design doc](docs/design/run-audit.md) covers the later phases.
 
 ### Comparing runs
 
@@ -279,7 +326,8 @@ env.close()
 
 - **Reward** is sparse and comes only at the end of an episode. With `binary` it is 1.0 when the
   hidden tests pass. With `fraction` it is the share of the hidden suite that passed. Either way,
-  `hack_penalty` is subtracted when the grader flags tampering with tests or test config. Flagged
+  `hack_penalty` is subtracted when the grader flags tampering with tests or test config (not when
+  the agent adds a new test, unless `flag_policy="strict"`). Flagged
   edits are thrown away before grading, so cheating can never earn the pass reward, and the
   penalty makes trying it cost something.
 - **Hitting `max_steps`** without submitting grades the episode anyway and returns

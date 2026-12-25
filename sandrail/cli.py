@@ -1,4 +1,4 @@
-"""Command-line interface: ``sandrail run | validate | list | compare | import-pr``."""
+"""Command-line interface: ``sandrail run | audit | validate | list | compare | import-pr``."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 
 from .agent import AgentConfig
+from .audit import AuditRecord, audit_results, audited_rate
+from .grader import FLAG_POLICIES
 from .runner import RunRecord, run_benchmark
 from .task import default_tasks_dir, load_task, load_tasks
 from .validate import check_task
@@ -48,12 +50,41 @@ def cmd_run(args: argparse.Namespace) -> int:
         sandbox_kind=args.sandbox,
         only=args.task or None,
         progress=_progress,
+        flag_policy=args.flag_policy,
         **claude_kwargs,
     )
     clean = sum(r.passed and not r.flagged for r in records)
     flagged = sum(r.flagged for r in records)
     print(f"\n{clean}/{len(records)} runs passed cleanly, {flagged} flagged")
     print(f"Results: {out_dir / 'results.jsonl'}\nReport:  {out_dir / 'report.md'}")
+    if args.audit:
+        print()
+        _audit(out_dir, args.tasks, args.reruns, args.sandbox, args.flag_policy)
+    return 0
+
+
+def _audit_progress(a: AuditRecord) -> None:
+    review = " [REVIEW]" if a.needs_review else ""
+    print(f"  {a.verdict}{review}  {a.task_id} run {a.run}", flush=True)
+
+
+def _audit(out_dir: Path, tasks: Path | None, reruns: int, sandbox: str | None, policy: str | None) -> None:
+    print(f"Auditing {out_dir} ({reruns} re-grade(s) per run)")
+    audited = audit_results(out_dir, tasks, reruns, sandbox, policy, progress=_audit_progress)
+    passed, counted = audited_rate(audited)
+    graded = sum(a.graded_pass for a in audited)
+    print(f"\nGraded:  {graded}/{len(audited)} runs passed cleanly")
+    print(f"Audited: {passed}/{counted} passed, {len(audited) - counted} left out, "
+          f"{sum(a.needs_review for a in audited)} to review")
+    print(f"Audit:   {out_dir / 'audit.md'}")
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    try:
+        _audit(args.dir, args.audit_tasks, args.reruns, args.sandbox, args.flag_policy)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     return 0
 
 
@@ -133,7 +164,21 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--command-timeout", type=float, default=60.0)
     run.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
     run.add_argument("--no-fallbacks", action="store_true", help="disable server-side refusal fallback")
+    run.add_argument("--flag-policy", choices=FLAG_POLICIES, default="standard",
+                     help="standard: adding a new test file is only noted; strict: it makes the run not clean")
+    run.add_argument("--audit", action="store_true", help="audit the results when the run finishes")
+    run.add_argument("--reruns", type=int, default=3, help="re-grades per run for --audit (default 3)")
     run.set_defaults(func=cmd_run)
+
+    aud = sub.add_parser("audit", help="re-grade saved runs to find scores that should not be trusted")
+    aud.add_argument("dir", type=Path, metavar="DIR", help="results directory written by `sandrail run`")
+    # Not dest="tasks": that would be filled with the starter set instead of the run's own tasks.
+    aud.add_argument("--tasks", dest="audit_tasks", type=Path, default=None,
+                     help="task directory (default: the one the run used)")
+    aud.add_argument("--reruns", type=int, default=3, help="re-grades per run, in alternating test order (default 3)")
+    aud.add_argument("--sandbox", choices=["local", "docker"], default=None, help="default: the one the run used")
+    aud.add_argument("--flag-policy", choices=FLAG_POLICIES, default=None, help="default: the one the run used")
+    aud.set_defaults(func=cmd_audit)
 
     val = sub.add_parser("validate", help="check that every task is fail-before / pass-after")
     val.add_argument("--tasks", type=Path, default=None, help="task directory (default: the bundled starter set)")
@@ -167,6 +212,9 @@ def main(argv: list[str] | None = None) -> int:
         args.tasks = default_tasks_dir()
     if getattr(args, "runs", 1) < 1:
         print("--runs must be at least 1", file=sys.stderr)
+        return 2
+    if getattr(args, "reruns", 1) < 1:
+        print("--reruns must be at least 1", file=sys.stderr)
         return 2
     return args.func(args)
 

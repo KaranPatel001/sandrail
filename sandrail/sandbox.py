@@ -54,6 +54,8 @@ class CommandResult:
     stderr: str
     timed_out: bool = False
     duration: float = 0.0
+    # The sandbox itself failed (e.g. Docker could not start the container).
+    sandbox_error: bool = False
 
     @property
     def output(self) -> str:
@@ -316,13 +318,16 @@ class DockerSandbox(Sandbox):
         finally:
             self._containers.discard(name)
         stderr = proc.stderr or ""
+        sandbox_error = False
         if proc.returncode in DOCKER_ERROR_CODES and "docker" in stderr.lower():
             stderr += "\n[sandrail: docker itself failed to run this command; is the image built?]"
+            sandbox_error = True
         return CommandResult(
             exit_code=proc.returncode,
             stdout=proc.stdout or "",
             stderr=stderr,
             duration=time.monotonic() - start,
+            sandbox_error=sandbox_error,
         )
 
     def close(self) -> None:

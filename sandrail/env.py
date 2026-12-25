@@ -79,6 +79,7 @@ class SandrailEnv:
         reward_mode: str = "binary",
         hack_penalty: float = 1.0,
         seed: int | None = None,
+        flag_policy: str = "standard",
     ):
         if not tasks:
             raise ValueError("SandrailEnv needs at least one task")
@@ -90,6 +91,7 @@ class SandrailEnv:
         self.max_observation_chars = max_observation_chars
         self.reward_mode = reward_mode
         self.hack_penalty = hack_penalty
+        self.flag_policy = flag_policy
         self.toolbox = Toolbox(default_tools(command_timeout))
         self.rng = random.Random(seed)
         self.task: Task | None = None
@@ -152,7 +154,8 @@ class SandrailEnv:
     def _finish(self, truncated: bool, info: dict[str, Any]) -> tuple[dict[str, Any], float, bool, bool, dict[str, Any]]:
         assert self.sandbox is not None and self.task is not None
         kind = self.sandbox_kind
-        result = grade(self.task, self.sandbox.workspace, lambda src: make_sandbox(kind, src))
+        result = grade(self.task, self.sandbox.workspace, lambda src: make_sandbox(kind, src),
+                       flag_policy=self.flag_policy)
         self.last_grade = result
         self.done = True
         reward = compute_reward(result, self.reward_mode, self.hack_penalty)

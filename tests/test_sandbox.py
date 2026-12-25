@@ -163,6 +163,7 @@ def test_docker_own_failure_is_labelled(tmp_path, monkeypatch):
     with DockerSandbox(make_repo(tmp_path)) as sb:
         result = sb.run("true")
     assert "docker itself failed" in result.stderr
+    assert result.sandbox_error
 
 
 def test_docker_available(monkeypatch):

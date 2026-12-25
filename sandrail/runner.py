@@ -10,8 +10,9 @@ from typing import Callable
 
 from .agent import Agent, AgentConfig
 from .baselines import BASELINES
-from .grader import grade, scan_trajectory
+from .grader import FLAG_POLICIES, diff_trees, grade, scan_trajectory
 from .models.base import Model, Usage
+from .patches import save_patch
 from .pricing import estimate_cost
 from .report import write_report
 from .sandbox import make_sandbox
@@ -69,6 +70,8 @@ class RunRecord:
     hidden_expected: int = 0
     hidden_passed: int = 0
     notes: list[str] = field(default_factory=list)
+    # The saved patch, relative to the results directory. Empty for runs before 0.4.0.
+    patch: str = ""
 
     def to_json(self) -> str:
         return json.dumps(self.__dict__, ensure_ascii=False)
@@ -81,15 +84,23 @@ def run_one(
     out_dir: Path,
     config: AgentConfig,
     sandbox_kind: str = "local",
+    flag_policy: str = "standard",
 ) -> RunRecord:
     model = make_model(task)
     traj_path = out_dir / "trajectories" / f"{task.id}__run{run_index}.jsonl"
+    patch_path = out_dir / "patches" / f"{task.id}__run{run_index}.json"
+    # A re-run must not leave the previous attempt's patch behind if saving fails.
+    patch_path.unlink(missing_ok=True)
     with make_sandbox(sandbox_kind, task.repo_dir) as sb:
         agent = Agent(model, config)
         result = agent.run(task.prompt(), sb, traj_path, meta={"task_id": task.id, "run": run_index})
         status, notes = result.status, []
         try:
-            graded = grade(task, sb.workspace, lambda src: make_sandbox(sandbox_kind, src))
+            save_patch(task, run_index, diff_trees(task.repo_dir, sb.workspace), patch_path)
+        except Exception as exc:  # the run can still be graded, just not audited later
+            notes.append(f"patch not saved: {type(exc).__name__}: {exc}")
+        try:
+            graded = grade(task, sb.workspace, lambda src: make_sandbox(sandbox_kind, src), flag_policy=flag_policy)
         except Exception as exc:  # one broken workspace must not end the benchmark
             graded = None
             status = "grade_error"
@@ -108,7 +119,7 @@ def run_one(
         cost_usd=cost,
         duration=round(result.duration, 3),
         passed=bool(graded and graded.passed),
-        flagged=bool(flags),
+        flagged=any(f.severity == "tamper" for f in flags),
         flags=[f.__dict__ for f in flags],
         tests_passed=graded.tests_passed if graded else 0,
         tests_failed=graded.tests_failed if graded else 0,
@@ -122,6 +133,7 @@ def run_one(
         hidden_expected=graded.hidden_expected if graded else 0,
         hidden_passed=graded.hidden_passed if graded else 0,
         notes=notes + (graded.notes if graded else []),
+        patch=patch_path.relative_to(out_dir).as_posix() if patch_path.is_file() else "",
     )
 
 
@@ -183,6 +195,7 @@ def run_benchmark(
     make_model: ModelFactory | None = None,
     progress: Callable[[RunRecord], None] | None = None,
     resume: bool = False,
+    flag_policy: str = "standard",
     **claude_kwargs,
 ) -> tuple[list[RunRecord], Path]:
     """Run every task ``runs`` times and write results, trajectories and a report.
@@ -194,6 +207,8 @@ def run_benchmark(
     """
     if resume and out_dir is None:
         raise ValueError("resume needs the output directory of the run to continue")
+    if flag_policy not in FLAG_POLICIES:
+        raise ValueError(f"unknown flag policy {flag_policy!r}; choose from {', '.join(FLAG_POLICIES)}")
     tasks = load_tasks(tasks_path, only)
     config = config or AgentConfig()
     make_model = make_model or model_factory(model, **claude_kwargs)
@@ -202,6 +217,14 @@ def run_benchmark(
         out_dir = Path("results") / f"{time.strftime('%Y%m%d-%H%M%S')}-{safe}"
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    # What `sandrail audit` needs to re-grade these runs the way they were graded.
+    (out_dir / "run.json").write_text(json.dumps({
+        "model": model,
+        "tasks": str(Path(tasks_path).resolve()),
+        "sandbox": sandbox_kind,
+        "flag_policy": flag_policy,
+    }, indent=1), encoding="utf-8")
 
     results_path = out_dir / "results.jsonl"
     wanted = {(task.id, i) for task in tasks for i in range(1, runs + 1)}
@@ -226,7 +249,7 @@ def run_benchmark(
             for i in range(1, runs + 1):
                 if (task.id, i) in done:
                     continue
-                record = run_one(task, i, make_model, out_dir, config, sandbox_kind)
+                record = run_one(task, i, make_model, out_dir, config, sandbox_kind, flag_policy)
                 done[(task.id, i)] = record
                 fh.write(record.to_json() + "\n")
                 fh.flush()

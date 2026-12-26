@@ -1,6 +1,7 @@
 """End-to-end checks on the starter benchmark with scripted baselines."""
 
 import json
+import runpy
 
 import pytest
 
@@ -12,6 +13,20 @@ from sandrail.task import load_tasks
 from .conftest import STARTER
 
 TASKS = load_tasks(STARTER)
+SLUG = STARTER / "slugify-separators"
+
+
+@pytest.mark.parametrize("fix", ["solution", "correct_fixes/join-the-words"])
+@pytest.mark.parametrize(("text", "sep", "slug"), [
+    ("Dance Moves", "-and-", "dance-and-moves"),  # strip("-and-") would also eat the d, a and n of "dance"
+    ("  a -- b!  ", "a", "aab"),
+    ("Hello, World!", "\\1", "hello\\1world"),
+    ("Hello, World!", "", "helloworld"),
+    ("?!", "-", ""),
+])
+def test_slugify_fixes_take_any_separator(fix, text, sep, slug):
+    namespace = runpy.run_path(str(SLUG / fix / "textkit" / "slug.py"))
+    assert namespace["slugify"](text, sep=sep) == slug
 
 
 def test_starter_has_twelve_tasks():

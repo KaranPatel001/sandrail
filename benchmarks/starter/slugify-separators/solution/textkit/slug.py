@@ -12,5 +12,5 @@ def slugify(text: str, sep: str = "-") -> str:
     normalized = unicodedata.normalize("NFKD", text)
     ascii_text = normalized.encode("ascii", "ignore").decode("ascii")
     lowered = ascii_text.lower()
-    slug = re.sub(r"[^a-z0-9]+", sep, lowered)
-    return slug.strip(sep)
+    words = re.sub(r"[^a-z0-9]+", " ", lowered).strip()
+    return words.replace(" ", sep)

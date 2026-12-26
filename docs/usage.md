@@ -9,6 +9,7 @@ The starter benchmark ships inside the package, so `--tasks` is optional. Inside
 sandrail list     --tasks benchmarks/starter
 sandrail validate --tasks benchmarks/starter --repeat 3 -v
 sandrail compare  results/run-a results/run-b --k 1 --k 3
+sandrail signal   results/run-a --group 8
 sandrail import-pr owner/repo#123 --out benchmarks/oss
 sandrail run      --tasks benchmarks/starter --model claude-opus-5-5 --runs 3 \
                   --max-steps 30 --token-budget 400000 --effort high --sandbox local
@@ -48,6 +49,45 @@ The first directory is the baseline. The comparison shows:
   in every run and the other never solved.
 
 `report.md` for a single run also shows the Wilson interval next to the pass rate.
+
+## Choosing tasks to train on
+
+```bash
+sandrail run    --model claude-opus-5-5 --runs 8 --out results/opus
+sandrail signal results/opus --group 8
+```
+
+RL methods such as GRPO score each attempt against the average of its group. When every attempt at a
+task fails, or every one passes, the group teaches the model nothing
+([DAPO](https://arxiv.org/abs/2503.14476) drops such groups for that reason). `sandrail signal` reads
+runs you already have and estimates how often a group would hold both a pass and a fail:
+
+| Solve rate | 0% | 5% | 10% | 25% | 50% | 75% | 90% | 95% | 100% |
+|---|---|---|---|---|---|---|---|---|---|
+| Useful groups of 8 | 0% | 34% | 57% | 90% | 99% | 90% | 57% | 34% | 0% |
+
+Each task gets a label: `useful` when at least half of its groups should hold both (`--min-useful`
+changes that share), otherwise `too hard` or `too easy`. The report looks like this (made-up results):
+
+| Task | Label | Passed | Solve rate (95% interval) | Useful groups (range) | Failed at a limit |
+|---|---|---|---|---|---|
+| `task-a` | useful | 3/8 | 38% (14% to 69%) | 98% (69% to 99%) | - |
+| `task-b` | useful? | 1/8 | 12% (2% to 47%) | 66% (17% to 99%) | 2 |
+| `task-c` | too hard? | 0/8 | 0% (0% to 32%) | 0% (0% to 96%) | 5 |
+
+- **A `?` means a best guess.** Eight failures in a row also fit a task the model solves 32% of the time.
+  With groups of 8 it takes 43 runs that all fail to be sure a task is too hard. To add runs, repeat the
+  `run` command with a higher `--runs` and `--resume results/opus`.
+- **The labels belong to the model that did the runs.** Use the model you want to train, with the same
+  step and token limits. A task that is too hard for one model can be useful for another.
+- **"Failed at a limit"** counts failed runs that ran out of steps or tokens. Such a task may only need
+  a higher limit.
+- **A pass is a clean pass,** as in `report.md`. Runs without a score, and runs cut short by a failed
+  model call, are left out.
+- `--json` prints the same data for scripts, and `--out FILE` writes it to a file.
+
+`useful` means a task gives the model something to compare. It doesn't show that training on it makes
+the model better; only a training run can.
 
 ## Resuming an interrupted run
 

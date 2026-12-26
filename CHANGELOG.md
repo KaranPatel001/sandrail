@@ -17,6 +17,10 @@ All notable changes to Sandrail are listed here. The format follows
 - Tasks can have `wrong_fixes/` that their hidden tests must reject and `correct_fixes/` that they must
   accept. `sandrail validate` checks both, and all 12 starter tasks have them.
 
+- `sandrail signal DIR` labels each task `useful`, `too hard` or `too easy` for training the model that did
+  the runs. A group of attempts that all pass or all fail teaches a model nothing, so it estimates how
+  often a group would hold both, and marks labels that need more runs.
+
 ### Changed
 
 - **The starter benchmark is stricter.** Nine of its 12 tasks accepted a plausible wrong fix, so they

@@ -53,6 +53,7 @@ confirmed four ways to do it, and each now has a regression test:
 |---|---|
 | `sandrail compare A B` | Compares runs, with confidence intervals, pass@k and per-task differences |
 | `sandrail audit DIR` | Grades saved patches again to find scores that don't hold up |
+| `sandrail signal DIR` | Shows which tasks are too hard, useful or too easy to train a model on |
 | `sandrail import-pr owner/repo#123` | Turns a merged bug-fix PR into a draft task |
 | `sandrail list` | Lists the tasks, or prints them as JSON with `--json` |
 | `sandrail validate` | Checks that hidden tests fail before the fix, pass after it and aren't flaky |

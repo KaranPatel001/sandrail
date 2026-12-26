@@ -1,4 +1,4 @@
-"""Command-line interface: ``sandrail run | audit | validate | list | compare | import-pr``."""
+"""Command-line interface: ``sandrail run | audit | validate | list | compare | signal | import-pr``."""
 
 from __future__ import annotations
 
@@ -124,13 +124,29 @@ def cmd_compare(args: argparse.Namespace) -> int:
     except (FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    if args.out:
-        args.out.write_text(text, encoding="utf-8")
-        print(f"Wrote {args.out}")
+    _write_or_print(text, args.out)
+    return 0
+
+
+def cmd_signal(args: argparse.Namespace) -> int:
+    from .learning import learning_signal, render_signal
+
+    try:
+        report = learning_signal(args.dir, args.group, args.min_useful)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    _write_or_print(report.to_json() if args.json else render_signal(report), args.out)
+    return 0
+
+
+def _write_or_print(text: str, out: Path | None) -> None:
+    if out:
+        out.write_text(text, encoding="utf-8")
+        print(f"Wrote {out}")
     else:
         encoding = sys.stdout.encoding or "utf-8"
         print(text.encode(encoding, errors="replace").decode(encoding))
-    return 0
 
 
 def cmd_import_pr(args: argparse.Namespace) -> int:
@@ -226,6 +242,15 @@ def build_parser() -> argparse.ArgumentParser:
     cmp.add_argument("--label", action="append", help="display name for each DIR, in order (repeatable)")
     cmp.add_argument("--out", type=Path, default=None, help="write the Markdown comparison here instead of printing it")
     cmp.set_defaults(func=cmd_compare)
+
+    sig = sub.add_parser("signal", help="show which tasks are too hard, useful or too easy to train a model on")
+    sig.add_argument("dir", type=Path, metavar="DIR", help="directory written by `sandrail run`, with several runs per task")
+    sig.add_argument("--group", type=int, default=8, help="attempts per task in one training group (default: 8)")
+    sig.add_argument("--min-useful", type=float, default=0.5,
+                     help="share of groups that must hold both a pass and a fail (default: 0.5)")
+    sig.add_argument("--json", action="store_true", help="print the report as JSON")
+    sig.add_argument("--out", type=Path, default=None, help="write the report here instead of printing it")
+    sig.set_defaults(func=cmd_signal)
 
     imp = sub.add_parser("import-pr", help="turn a merged GitHub bug-fix PR into a draft task (needs gh and git)")
     imp.add_argument("pr", help="owner/repo#123 or https://github.com/owner/repo/pull/123")

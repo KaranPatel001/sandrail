@@ -30,6 +30,7 @@ task.yaml + repo/ ──► Sandbox (temp copy) ──► Agent loop ◄──�
 | `sandrail/runner.py`, `report.py`, `cli.py` | Run tasks × N, write `results.jsonl`, `trajectories/`, and `report.md`; `--resume` continues an interrupted run. |
 | `sandrail/patches.py`, `audit.py` | Save each run's patch; `sandrail audit` re-grades it and gives a verdict on the score. |
 | `sandrail/stats.py`, `compare.py` | Wilson intervals, unbiased pass@k, paired bootstrap; the `sandrail compare` report. |
+| `sandrail/learning.py` | `sandrail signal`: how likely a group of attempts at each task is to hold both a pass and a fail. |
 | `sandrail/env.py` | `SandrailEnv`, the Gym-style RL environment, and `run_episode`. |
 | `sandrail/importer.py` | `sandrail import-pr`: a merged GitHub PR becomes a draft task. |
 

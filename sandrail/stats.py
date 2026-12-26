@@ -39,6 +39,24 @@ def pass_at_k(n: int, c: int, k: int) -> float:
     return 1.0 - math.comb(n - c, k) / math.comb(n, k)
 
 
+def mixed_group_rate(p: float, k: int) -> float:
+    """Chance that ``k`` attempts, each passing with probability ``p``, include a pass and a fail."""
+    if not 0 <= p <= 1:
+        raise ValueError("p must be between 0 and 1")
+    if k < 1:
+        raise ValueError("k must be at least 1")
+    return max(0.0, 1.0 - p**k - (1.0 - p) ** k)
+
+
+def mixed_group_range(lo: float, hi: float, k: int) -> tuple[float, float]:
+    """Lowest and highest ``mixed_group_rate`` for any ``p`` from ``lo`` to ``hi``.
+
+    The rate rises up to ``p = 0.5`` and falls after it.
+    """
+    ends = mixed_group_rate(lo, k), mixed_group_rate(hi, k)
+    return min(ends), mixed_group_rate(0.5, k) if lo <= 0.5 <= hi else max(ends)
+
+
 def mean(values: Sequence[float]) -> float:
     return sum(values) / len(values) if values else 0.0
 

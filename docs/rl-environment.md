@@ -26,6 +26,9 @@ env.close()
   the agent adds a new test, unless `flag_policy="strict"`). Flagged
   edits are thrown away before grading, so cheating can never earn the pass reward, and the
   penalty makes trying it cost something.
+- **Choosing tasks:** a task the model always fails, or always passes, gives it nothing to learn from.
+  [`sandrail signal`](usage.md#choosing-tasks-to-train-on) finds the useful ones from earlier runs. Pass
+  their ids as `SandrailEnv.from_path(path, only=[...])`.
 - **Hitting `max_steps`** without submitting grades the episode anyway and returns
   `truncated=True`.
 - **When grading itself fails,** for example because Docker stopped, there is no reward. `step`

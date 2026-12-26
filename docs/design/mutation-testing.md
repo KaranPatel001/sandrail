@@ -1,6 +1,6 @@
 # Design: mutation testing (are the hidden tests strong enough?)
 
-Status: **phases 1 and 2 are built** and not released yet. Phases 3 and 4 are proposals. The numbers
+Status: **phases 1 and 2 shipped in Sandrail 0.5.0**. Phases 3 and 4 are proposals. The numbers
 in §2 come from a throwaway prototype that used the real grader on the 12 starter tasks.
 
 ## 0. What phases 1 and 2 changed

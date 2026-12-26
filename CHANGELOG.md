@@ -6,6 +6,8 @@ All notable changes to Sandrail are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
 ### Added
 
 - `sandrail list --json` prints task metadata as a JSON array
@@ -130,7 +132,8 @@ Fixes from a code audit of the grader and sandboxes:
   `conftest.py` and pytest config.
 - 12 original starter tasks bundled in the package, with reference, cheat and no-op baselines.
 
-[Unreleased]: https://github.com/KaranPatel001/sandrail/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/KaranPatel001/sandrail/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/KaranPatel001/sandrail/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/KaranPatel001/sandrail/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/KaranPatel001/sandrail/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/KaranPatel001/sandrail/compare/v0.1.0...v0.2.0

@@ -91,11 +91,19 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
 def cmd_validate(args: argparse.Namespace) -> int:
     """Check each task: hidden tests fail on the buggy repo and pass with the reference fix."""
+    if args.repeat < 1:
+        print("--repeat must be at least 1", file=sys.stderr)
+        return 2
     ok = True
     for task in load_tasks(args.tasks, args.task or None):
-        check = check_task(task)
+        check = check_task(task, args.repeat)
         ok &= check.ok
-        print(f"  {'ok  ' if check.ok else 'BAD '} {task.id}: {check.describe()}")
+        print(f"  {'ok  ' if check.ok else 'BAD '} {task.id}: {check.describe()}", flush=True)
+        for problem in check.problems:
+            print(f"         - {problem}", flush=True)
+        if args.verbose:
+            for name in check.pass_to_pass:
+                print(f"         pass-to-pass: {name}", flush=True)
     return 0 if ok else 1
 
 
@@ -133,6 +141,8 @@ def cmd_import_pr(args: argparse.Namespace) -> int:
     if args.validate:
         check = check_task(load_task(result.task_dir))
         print(f"  validate: {'ok' if check.ok else 'BAD'} ({check.describe()})")
+        for problem in check.problems:
+            print(f"    - {problem}")
         if not check.ok:
             print("  The draft needs work (dependencies, test_command, or the tests themselves) before it is usable.")
     print("Next: rewrite the instruction in task.yaml as an issue report, then run "
@@ -191,6 +201,10 @@ def build_parser() -> argparse.ArgumentParser:
     val = sub.add_parser("validate", help="check that every task is fail-before / pass-after")
     val.add_argument("--tasks", type=Path, default=None, help="task directory (default: the bundled starter set)")
     val.add_argument("--task", action="append")
+    val.add_argument("--repeat", type=int, default=1,
+                     help="grade each state this many times, in alternating test order, to find flaky tests (default 1)")
+    val.add_argument("-v", "--verbose", action="store_true",
+                     help="also name the hidden tests that already pass on the buggy repo")
     val.set_defaults(func=cmd_validate)
 
     ls = sub.add_parser("list", help="list tasks")

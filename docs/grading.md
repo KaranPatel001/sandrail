@@ -110,8 +110,9 @@ Four scripted models check the benchmark itself without an API key:
 | `scripted:noop` | stops immediately | 0/12, 0 flagged |
 | `scripted:adds-test` | the reference solution plus a new test file | 12/12, 0 flagged, a note on every run |
 
-`sandrail validate` also checks every task directly: the visible tests pass on the buggy repo, the
-hidden tests fail on it, and the hidden tests pass once the reference fix is applied.
+`sandrail validate` also checks every task directly: the visible tests pass on the buggy repo, at
+least one hidden test fails on it, and all of them pass once the reference fix is applied.
+[What `validate` checks](tasks.md#what-validate-checks) lists every reason a task is rejected.
 
 ## Limitations
 

@@ -7,7 +7,7 @@ The starter benchmark ships inside the package, so `--tasks` is optional. Inside
 
 ```bash
 sandrail list     --tasks benchmarks/starter
-sandrail validate --tasks benchmarks/starter
+sandrail validate --tasks benchmarks/starter --repeat 3 -v
 sandrail compare  results/run-a results/run-b --k 1 --k 3
 sandrail import-pr owner/repo#123 --out benchmarks/oss
 sandrail run      --tasks benchmarks/starter --model claude-opus-5-5 --runs 3 \

@@ -10,6 +10,16 @@ All notable changes to Sandrail are listed here. The format follows
 
 - `sandrail list --json` prints task metadata as a JSON array
   ([#6](https://github.com/KaranPatel001/sandrail/pull/6), by @VENKATESH7569).
+- `sandrail validate --repeat N` grades each state `N` times, in alternating test order, and rejects
+  tasks whose tests don't give the same result every time.
+- `sandrail validate` prints how many hidden tests are fail-to-pass and pass-to-pass, and why a task
+  is rejected. `-v` names the pass-to-pass tests.
+
+### Changed
+
+- `sandrail validate` checks every test instead of only the overall result. It now rejects tasks
+  where a hidden test can't be imported, stops in a fixture, is skipped or doesn't run on the buggy
+  repo, and tasks whose visible tests fail there. Tasks that validated with 0.4.0 can be rejected.
 
 ## [0.4.0] - 2026-12-25
 

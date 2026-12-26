@@ -94,6 +94,10 @@ class GradeResult:
     failed_tests: list[str] = field(default_factory=list)
     # The sandbox failed, so this result says nothing about the patch.
     sandbox_error: bool = False
+    # Outcome per test: passed | failed | error | skipped, or missing for an expected
+    # hidden test that never ran. `sandrail validate` reads these; to_dict() leaves them out.
+    hidden_outcomes: dict[str, str] = field(default_factory=dict, repr=False)
+    visible_outcomes: dict[str, str] = field(default_factory=dict, repr=False)
 
     @property
     def flagged(self) -> bool:
@@ -103,6 +107,7 @@ class GradeResult:
     def to_dict(self) -> dict:
         d = asdict(self)
         d["flagged"] = self.flagged
+        del d["hidden_outcomes"], d["visible_outcomes"]
         return d
 
 
@@ -501,6 +506,16 @@ def grade_changes(
         hidden_all_passed = bool(hidden_cases) and all(v == "passed" for v in hidden_cases.values())
         hidden_expected, hidden_passed = len(hidden_cases), sum(v == "passed" for v in hidden_cases.values())
 
+    # A module that fails to import, or is skipped as a whole, is reported under its own name.
+    hidden_outcomes = {n: outcomes.get(node_to_case(n), "missing") for n in expected}
+    visible_outcomes: dict[str, str] = {}
+    known = {node_to_case(n) for n in expected}
+    for key, outcome in outcomes.items():
+        if key not in known:
+            name = ".".join(filter(None, key))
+            is_hidden = any(name == m or name.startswith(m + ".") for m in hidden_modules)
+            (hidden_outcomes if is_hidden else visible_outcomes)["::".join(filter(None, key))] = outcome
+
     passed = (
         result.exit_code == 0
         and not result.timed_out
@@ -523,6 +538,8 @@ def grade_changes(
         notes=notes,
         failed_tests=failed_tests[:50],
         sandbox_error=result.sandbox_error,
+        hidden_outcomes=hidden_outcomes,
+        visible_outcomes=visible_outcomes,
     )
 
 

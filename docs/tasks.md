@@ -42,8 +42,37 @@ layout:
    behaviour. Don't name the fix, the file, or the hidden tests.
 6. **Set `test_command`** if the project needs more than `python -m pytest -q` (for example
    `python -m pytest -q tests/test_foo.py`), and pin any dependencies in the Docker image.
-7. **Check the task.** Run `sandrail validate --tasks <dir> --task <id>` until it says
-   `ok` (fail before, pass after), then run `scripted:reference` and `scripted:cheat` against it.
+7. **Check the task.** Run `sandrail validate --tasks <dir> --task <id> --repeat 3 -v` until it says
+   `ok`, then run `scripted:reference` and `scripted:cheat` against it.
+
+## What `validate` checks
+
+`sandrail validate` grades the buggy repo and the reference fix, and looks at every test:
+
+```text
+ok   ledger-negative-parens: buggy=fail fixed=pass (4 fail-to-pass, 1 pass-to-pass)
+```
+
+- **Fail-to-pass** tests fail on the buggy repo, so they detect the bug. A task needs at least one.
+- **Pass-to-pass** tests already pass on the buggy repo. They are allowed, because they stop a fix
+  from breaking other behaviour, but they don't detect the bug. `-v` names them, so you can spot a
+  test that was meant to catch the bug and doesn't.
+
+A task is `BAD`, with the reason and the tests listed below it, when:
+
+| Problem | Why it matters |
+|---|---|
+| A hidden test can't be imported, stops in a fixture, is skipped or doesn't run on the buggy repo | It "fails" without testing the bug, for example because it imports a name only the fix adds |
+| No hidden test fails on the buggy repo | An agent that does nothing would pass |
+| A visible test fails on the buggy repo | The agent starts from a repo that is already broken |
+| Any test fails, or a hidden test doesn't pass, with the reference fix | The task can't be solved as graded |
+| The reference fix is flagged for tampering | A correct agent would be flagged too |
+| A test's result changes between repeats | Correct fixes would fail at random |
+
+`--repeat N` grades each state `N` times and reverses the test order every second time, so
+`--repeat 2` is enough to find most tests that depend on their order. A test that fails only now and
+then needs more. If the buggy repo times out, the task is still accepted, because the bug may be a
+hang, but the individual tests can't be checked.
 
 ## Importing a PR automatically
 

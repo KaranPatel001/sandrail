@@ -55,7 +55,7 @@ confirmed four ways to do it, and each now has a regression test:
 | `sandrail audit DIR` | Grades saved patches again to find scores that don't hold up |
 | `sandrail import-pr owner/repo#123` | Turns a merged bug-fix PR into a draft task |
 | `sandrail list` | Lists the tasks, or prints them as JSON with `--json` |
-| `sandrail validate` | Checks that hidden tests fail before the fix and pass after it |
+| `sandrail validate` | Checks that hidden tests fail before the fix, pass after it and aren't flaky |
 
 There is also a Gym-style [RL environment](https://github.com/KaranPatel001/sandrail/blob/main/docs/rl-environment.md) over the same tools and
 grader. Its reward drops when the agent tampers with grading:

@@ -12,7 +12,7 @@ from .audit import AuditRecord, audit_results, audited_rate
 from .grader import FLAG_POLICIES
 from .runner import RunRecord, run_benchmark
 from .task import default_tasks_dir, load_task, load_tasks
-from .validate import check_task
+from .validate import check_task, rejecting_tests
 
 
 def _progress(record: RunRecord) -> None:
@@ -104,6 +104,10 @@ def cmd_validate(args: argparse.Namespace) -> int:
         if args.verbose:
             for name in check.pass_to_pass:
                 print(f"         pass-to-pass: {name}", flush=True)
+            for name, graded in check.wrong_fixes.items():
+                if not graded.passed:
+                    by = "a timeout" if graded.timed_out else ", ".join(rejecting_tests(graded))
+                    print(f"         wrong fix {name} rejected by: {by}", flush=True)
     return 0 if ok else 1
 
 
@@ -204,7 +208,7 @@ def build_parser() -> argparse.ArgumentParser:
     val.add_argument("--repeat", type=int, default=1,
                      help="grade each state this many times, in alternating test order, to find flaky tests (default 1)")
     val.add_argument("-v", "--verbose", action="store_true",
-                     help="also name the hidden tests that already pass on the buggy repo")
+                     help="also name the pass-to-pass tests and the tests that reject each wrong fix")
     val.set_defaults(func=cmd_validate)
 
     ls = sub.add_parser("list", help="list tasks")

@@ -14,9 +14,16 @@ All notable changes to Sandrail are listed here. The format follows
   tasks whose tests don't give the same result every time.
 - `sandrail validate` prints how many hidden tests are fail-to-pass and pass-to-pass, and why a task
   is rejected. `-v` names the pass-to-pass tests.
+- Tasks can have `wrong_fixes/` that their hidden tests must reject and `correct_fixes/` that they must
+  accept. `sandrail validate` checks both, and all 12 starter tasks have them.
 
 ### Changed
 
+- **The starter benchmark is stricter.** Nine of its 12 tasks accepted a plausible wrong fix, so they
+  got 16 new hidden tests. Pass rates can be lower than with 0.4.0 and can't be compared with it, and
+  patches saved with 0.4.0 can't be audited for those nine tasks: `date-range-inclusive`,
+  `deep-merge-nested`, `ledger-negative-parens`, `merge-touching-intervals`, `paginate-last-page`,
+  `query-string-equals`, `retry-swallows-error`, `semver-numeric-compare` and `slugify-separators`.
 - `sandrail validate` checks every test instead of only the overall result. It now rejects tasks
   where a hidden test can't be imported, stops in a fixture, is skipped or doesn't run on the buggy
   repo, and tasks whose visible tests fail there. Tasks that validated with 0.4.0 can be rejected.

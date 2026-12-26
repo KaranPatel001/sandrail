@@ -50,6 +50,8 @@ only the file you need, for example `python -m pytest -q tests/test_grader.py`.
 pull request, check that:
 
 - `sandrail validate` prints `ok` for the task;
+- `wrong_fixes/` has at least two wrong fixes an agent could plausibly write, and `correct_fixes/` has
+  one that differs from the reference;
 - the instruction describes the symptom and doesn't give away the fix;
 - the tests run offline in a few seconds;
 - code taken from another project keeps its license file and names its source in `task.yaml`.

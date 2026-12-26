@@ -48,3 +48,20 @@ def test_single_attempt_raises():
 
     with pytest.raises(RuntimeError):
         once()
+
+
+def test_no_sleep_without_a_delay():
+    sleeps = []
+
+    @retry(times=3, sleep=sleeps.append)
+    def always_fails():
+        raise ValueError("no")
+
+    with pytest.raises(ValueError):
+        always_fails()
+    assert sleeps == []
+
+
+def test_zero_times_rejected():
+    with pytest.raises(ValueError):
+        retry(times=0)

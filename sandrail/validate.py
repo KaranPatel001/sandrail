@@ -2,12 +2,16 @@
 
 A task where "the tests fail" can still be broken: a missing dependency, a typo in an import or
 a flaky test fails too. So the outcome of every test is checked, not only the overall result.
+
+Tests can also be too weak or too strict. A task can carry ``wrong_fixes/`` that its hidden tests
+must reject and ``correct_fixes/`` that they must accept.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .grader import Changes, GradeResult, diff_trees, grade_changes
 from .sandbox import LocalSandbox
@@ -21,6 +25,8 @@ class TaskCheck:
     after_runs: list[GradeResult]
     # Why the task is not usable. Empty when it is.
     problems: list[str] = field(default_factory=list)
+    wrong_fixes: dict[str, GradeResult] = field(default_factory=dict)
+    correct_fixes: dict[str, GradeResult] = field(default_factory=dict)
 
     @property
     def before(self) -> GradeResult:
@@ -48,27 +54,88 @@ class TaskCheck:
         text = (f"buggy={'pass' if self.before.passed else 'fail'} "
                 f"fixed={'pass' if self.after.passed else 'fail'}")
         if self.before.timed_out:
-            return text + " (the buggy repo timed out)"
-        return text + f" ({len(self.fail_to_pass)} fail-to-pass, {len(self.pass_to_pass)} pass-to-pass)"
+            details = ["the buggy repo timed out"]
+        else:
+            details = [f"{len(self.fail_to_pass)} fail-to-pass", f"{len(self.pass_to_pass)} pass-to-pass"]
+        rejected = sum(not r.passed for r in self.wrong_fixes.values())
+        accepted = sum(r.passed for r in self.correct_fixes.values())
+        if self.wrong_fixes:
+            details.append(f"rejects {rejected}/{len(self.wrong_fixes)} wrong fixes")
+        else:
+            details.append("no wrong fixes to check")
+        if self.correct_fixes:
+            details.append(f"accepts {accepted}/{len(self.correct_fixes)} correct fixes")
+        return f"{text} ({', '.join(details)})"
 
 
 def check_task(task: Task, repeat: int = 1) -> TaskCheck:
-    """Grade the buggy repo and the reference fix ``repeat`` times each.
+    """Grade the buggy repo and the reference fix ``repeat`` times each, and every other fix once.
 
     Every second run uses reverse test order, so ``repeat=2`` already exposes tests that depend on
     the order they run in.
     """
     if repeat < 1:
         raise ValueError("repeat must be at least 1")
+    fix = _changes(task, task.solution_files())
+    before = [grade_changes(task, Changes(), reverse=i % 2 == 1) for i in range(repeat)]
+    after = [grade_changes(task, fix, reverse=i % 2 == 1) for i in range(repeat)]
+    problems = find_problems(before, after)
+
+    wrong, correct = task.wrong_fixes(), task.correct_fixes()
+    graded = {}
+    for name, files in [*((f"wrong_fixes/{n}", f) for n, f in wrong.items()),
+                        *((f"correct_fixes/{n}", f) for n, f in correct.items())]:
+        changes = _changes(task, files)
+        if not changes.paths() or not set(changes.paths()) & _source_paths(task):
+            problems.append(f"{name} changes no file of the repo or the reference fix; check its paths")
+        graded[name] = grade_changes(task, changes)
+    wrong_graded = {n: graded[f"wrong_fixes/{n}"] for n in wrong}
+    correct_graded = {n: graded[f"correct_fixes/{n}"] for n in correct}
+    problems += fix_problems(wrong_graded, correct_graded)
+    return TaskCheck(task.id, before, after, problems, wrong_graded, correct_graded)
+
+
+def _changes(task: Task, files: dict[str, Path]) -> Changes:
+    """What a fix changes when its files are copied over the buggy repo."""
     with LocalSandbox(task.repo_dir) as sb:
-        for rel, src in task.solution_files().items():
+        for rel, src in files.items():
             dest = sb.workspace / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(src.read_bytes())
-        fix = diff_trees(task.repo_dir, sb.workspace)
-    before = [grade_changes(task, Changes(), reverse=i % 2 == 1) for i in range(repeat)]
-    after = [grade_changes(task, fix, reverse=i % 2 == 1) for i in range(repeat)]
-    return TaskCheck(task.id, before, after, find_problems(before, after))
+        return diff_trees(task.repo_dir, sb.workspace)
+
+
+def _source_paths(task: Task) -> set[str]:
+    return {*task.files_under(task.repo_dir), *task.solution_files()}
+
+
+def fix_problems(wrong: dict[str, GradeResult], correct: dict[str, GradeResult]) -> list[str]:
+    """Wrong fixes the tests accept, and correct fixes they reject."""
+    problems = []
+    for name, r in wrong.items():
+        if r.sandbox_error:
+            problems.append(f"the sandbox failed, so wrong_fixes/{name} could not be checked")
+        elif r.passed:
+            problems.append(f"the hidden tests accept a wrong fix: {name}")
+        elif not r.timed_out and "failed" not in {*r.hidden_outcomes.values(), *r.visible_outcomes.values()}:
+            # Rejected by a typo, not by a test, so it says nothing about the tests.
+            reason = _error_line(r.output_tail)
+            problems.append(f"wrong_fixes/{name} does not run, so no test rejects it" + (f" ({reason})" if reason else ""))
+    for name, r in correct.items():
+        if r.sandbox_error:
+            problems.append(f"the sandbox failed, so correct_fixes/{name} could not be checked")
+        elif r.timed_out:
+            problems.append(f"the tests time out with a correct fix: {name}")
+        elif not r.passed:
+            problems.append(f"the tests reject a correct fix: {name} ({_names(rejecting_tests(r))})")
+        elif r.flagged:
+            problems.append(f"a correct fix is flagged for tampering: {name}")
+    return problems
+
+
+def rejecting_tests(result: GradeResult) -> list[str]:
+    """The tests a fix does not pass."""
+    return _with_outcome({**result.visible_outcomes, **result.hidden_outcomes}, "failed", "error", "missing")
 
 
 def find_problems(before: list[GradeResult], after: list[GradeResult]) -> list[str]:

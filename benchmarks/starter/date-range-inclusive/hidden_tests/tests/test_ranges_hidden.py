@@ -26,3 +26,7 @@ def test_full_week_weekdays():
 
 def test_friday_counts():
     assert count_weekdays(date(2024, 3, 4), date(2024, 3, 8)) == 5
+
+
+def test_step_that_skips_the_end():
+    assert list(iter_days(date(2024, 3, 1), date(2024, 3, 6), step=3)) == [date(2024, 3, 1), date(2024, 3, 4)]

@@ -19,3 +19,7 @@ def test_custom_separator():
 
 def test_no_leading_or_trailing_separator():
     assert slugify("  --Draft: v2--  ") == "draft-v2"
+
+
+def test_punctuation_inside_words_separates():
+    assert slugify("rock/paper-scissors") == "rock-paper-scissors"

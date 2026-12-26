@@ -19,3 +19,7 @@ def test_latest_numeric():
 
 def test_prerelease_suffix_ignored():
     assert compare("1.10.0-rc1", "1.9.0") == 1
+
+
+def test_three_digit_part():
+    assert compare("1.100.0", "1.20.0") == 1

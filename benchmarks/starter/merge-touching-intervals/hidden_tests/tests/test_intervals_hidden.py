@@ -15,3 +15,11 @@ def test_nested():
 
 def test_total_covered_counts_once():
     assert total_covered([(0, 5), (5, 10), (3, 4)]) == 10
+
+
+def test_merges_after_a_gap():
+    assert merge_intervals([(1, 2), (5, 9), (6, 7), (9, 10)]) == [(1, 2), (5, 10)]
+
+
+def test_no_shared_endpoint_stays_apart():
+    assert merge_intervals([(1, 2), (3, 4)]) == [(1, 2), (3, 4)]

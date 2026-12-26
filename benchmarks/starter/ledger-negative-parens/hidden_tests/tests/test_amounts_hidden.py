@@ -25,3 +25,12 @@ def test_refund_reduces_total():
 def test_unbalanced_parenthesis_rejected():
     with pytest.raises(ValueError):
         parse_amount("(12.00")
+
+
+def test_every_digit_kept():
+    assert parse_amount("(12.34)") == Decimal("-12.34")
+
+
+def test_lone_closing_parenthesis_rejected():
+    with pytest.raises(ValueError):
+        parse_amount("12.00)")

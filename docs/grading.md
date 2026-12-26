@@ -97,7 +97,9 @@ every re-grade. The original scores are never changed.
   a patch can't get itself excused by breaking the grader.
 - An audit runs the agent's code again, in the sandbox the run used.
 - It checks that scores are **reproducible**. It can't tell you that hidden tests are too weak to
-  catch a wrong fix. The [design doc](design/run-audit.md) covers the later phases.
+  catch a wrong fix. `sandrail validate` checks that, using
+  [wrong fixes](tasks.md#wrong-and-correct-fixes) stored with the task. The
+  [design doc](design/run-audit.md) covers the later phases.
 
 ## Baselines
 

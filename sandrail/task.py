@@ -59,6 +59,20 @@ class Task:
     def solution_files(self) -> dict[str, Path]:
         return self.files_under(self.solution_dir)
 
+    def wrong_fixes(self) -> dict[str, dict[str, Path]]:
+        """Fixes the hidden tests must reject: name -> {repo path: file}."""
+        return self._fixes("wrong_fixes")
+
+    def correct_fixes(self) -> dict[str, dict[str, Path]]:
+        """Fixes other than the reference that the hidden tests must accept."""
+        return self._fixes("correct_fixes")
+
+    def _fixes(self, folder: str) -> dict[str, dict[str, Path]]:
+        base = self.root / folder
+        if not base.is_dir():
+            return {}
+        return {d.name: self.files_under(d) for d in sorted(base.iterdir()) if d.is_dir()}
+
     def prompt(self) -> str:
         return f"# {self.title}\n\n{self.instruction.strip()}\n"
 

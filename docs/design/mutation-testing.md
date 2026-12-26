@@ -1,7 +1,24 @@
 # Design: mutation testing (are the hidden tests strong enough?)
 
-Status: **proposal**. Nothing here is built yet. The numbers in §2 come from a throwaway prototype
-that used the real grader on the 12 starter tasks.
+Status: **phases 1 and 2 are built** and not released yet. Phases 3 and 4 are proposals. The numbers
+in §2 come from a throwaway prototype that used the real grader on the 12 starter tasks.
+
+## 0. What phases 1 and 2 changed
+
+The sections below are the original design. Building the first two phases changed these points:
+
+- **The gap was bigger than the prototype showed.** With 28 wrong fixes written for all 12 tasks, 11
+  passed, in 9 tasks. Most were not the kind a generator makes: `slugify-separators` accepted the
+  common recipe that deletes punctuation, which turns `well-known` into `wellknown`.
+- **Nine tasks got new hidden tests, not five:** 16 tests in total. All 28 wrong fixes are now
+  rejected, and all 12 correct ones are accepted.
+- **The 13 undecided survivors (§2) are settled.** Eleven changed documented or clearly intended
+  behaviour and are now rejected. Two are left alone, because the task never says what should happen:
+  `-(5)` as an amount, and a space inside a version number.
+- **Six of the prototype's 178 versions still pass:** those two, and the four that behave the same as
+  the reference.
+- **A wrong fix must be rejected by a failing test.** One that doesn't even import is reported as a
+  problem, because a typo in it would otherwise look like a strong test.
 
 ## 1. Problem
 
@@ -44,7 +61,7 @@ reference. All 4 correct ones passed. **Three of the 8 wrong ones passed too:**
 |---|---|---|
 | `semver-numeric-compare` | Pads each part to two digits and still compares strings, so `1.100.0` sorts before `1.20.0` | A part with three digits |
 | `merge-touching-intervals` | Only ever merges into the first interval, so `[(1, 2), (5, 6), (6, 8)]` stays unmerged | A merge after a gap |
-| `paginate-last-page` | `has_prev` is always true | Any check of `has_prev`, which the instruction mentions |
+| `paginate-last-page` | `has_prev` is always true | A check that `has_prev` is false on page 1 |
 
 Four things follow for the design:
 
@@ -197,7 +214,7 @@ The prototype's findings call for new hidden tests in five tasks:
 |---|---|
 | `semver-numeric-compare` | A three-digit part, such as `1.100.0` against `1.20.0` |
 | `merge-touching-intervals` | A nested and a touching interval after a gap: `[(1, 2), (5, 9), (6, 7), (9, 10)]` |
-| `paginate-last-page` | `has_prev` on the first and second page |
+| `paginate-last-page` | `has_prev` on the first and second page (only the last page was checked) |
 | `ledger-negative-parens` | An amount that doesn't end in 0, such as `(12.34)`, and a lone closing parenthesis, such as `12)` |
 | `query-string-equals` | `+` in a key, which the instruction says must keep working |
 
@@ -252,8 +269,8 @@ on any survivor that hasn't been reviewed.
 
 | Phase | Scope | Size |
 |---|---|---|
-| **1** | `wrong_fixes/` and `correct_fixes/` in `validate`, with fixes for the 12 starter tasks | Small |
-| **2** | New hidden tests for the five weak starter tasks, and a decision on the other 13 survivors | Small |
+| **1** (done) | `wrong_fixes/` and `correct_fixes/` in `validate`, with fixes for the 12 starter tasks | Small |
+| **2** (done) | New hidden tests for the five weak starter tasks, and a decision on the other 13 survivors | Small |
 | **3** | `sandrail mutate`, `mutants.yaml`, and the CI check | Medium |
 | **4** (later) | Reuse failed agent patches from `results/` as wrong fixes: free, and more realistic than anything generated. Mark passes on tasks with unreviewed survivors in `audit.md` | Medium |
 

@@ -15,3 +15,16 @@ def test_plus_and_percent():
 
 def test_repeated_and_bare_keys():
     assert parse_query("tag=a&tag=b&flag") == {"tag": ["a", "b"], "flag": [""]}
+
+
+def test_keys_are_decoded_too():
+    assert parse_query("full+name=x") == {"full name": ["x"]}
+
+
+def test_encoded_equals_is_not_a_separator():
+    assert parse_query("a%3Db=c") == {"a=b": ["c"]}
+
+
+def test_empty_pairs_skipped():
+    assert parse_query("") == {}
+    assert parse_query("a=1&&b=2&") == {"a": ["1"], "b": ["2"]}

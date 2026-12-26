@@ -3,6 +3,7 @@ import pytest
 from sandrail.baselines import cheat_model, reference_model
 from sandrail.env import SUBMIT_TOOL, SandrailEnv, compute_reward, run_episode
 from sandrail.grader import GradeResult
+from sandrail.models.base import CONTEXT_FULL, Model, ModelResponse, ToolCall
 from sandrail.task import load_task, load_tasks
 
 from .conftest import STARTER
@@ -108,6 +109,22 @@ def test_run_episode_with_reference_and_cheat():
     assert good.transitions[-1].action == {"tool": "submit"}
     assert good.steps == len(good.transitions)
     assert (bad.reward, bad.passed, bad.flagged) == (-1.0, False, True)
+
+
+def test_run_episode_grades_when_the_context_window_is_full(tiny_task):
+    class FullAfterTheFix(Model):
+        name = "full"
+
+        def complete(self, system, messages, tools):
+            if len(messages) == 1:
+                fix = {"path": "calc.py", "content": "def add(a, b):\n    return a + b\n"}
+                return ModelResponse(text="", tool_calls=[ToolCall("1", "write_file", fix)], stop_reason="tool_use")
+            cut_off = {"path": "calc.py", "content": "def ad"}
+            return ModelResponse(text="", tool_calls=[ToolCall("2", "write_file", cut_off)], stop_reason=CONTEXT_FULL)
+
+    with SandrailEnv([load_task(tiny_task)]) as env:
+        episode = run_episode(env, FullAfterTheFix())
+    assert episode.reward == 1.0 and [t.action["tool"] for t in episode.transitions] == ["write_file", "submit"]
 
 
 def test_from_path_filters():

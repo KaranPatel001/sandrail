@@ -42,7 +42,7 @@ from typing import Any
 
 from .agent import TRUNCATED_TOOL_MESSAGE, TRUNCATED_TURN_MESSAGE, system_prompt, trim
 from .grader import GradeResult, grade
-from .models.base import Model, Usage
+from .models.base import CONTEXT_FULL, Model, Usage
 from .sandbox import Sandbox, make_sandbox
 from .task import Task, load_tasks
 from .tools import Toolbox, default_tools
@@ -214,7 +214,7 @@ def run_episode(env: SandrailEnv, model: Model, task_id: str | None = None, seed
     """Roll out one episode with ``model`` as the policy.
 
     Each tool call the model makes is one environment step. A model turn with
-    no tool calls, or a refusal, submits. Useful for collecting trajectories
+    no tool calls, a refusal, or a full context window submits. Useful for collecting trajectories
     and rewards from any ``Model`` (scripted or a real provider). Raises
     ``GradingError`` when the sandbox breaks during grading.
     """
@@ -239,7 +239,7 @@ def run_episode(env: SandrailEnv, model: Model, task_id: str | None = None, seed
             else:
                 messages.append({"role": "user", "content": TRUNCATED_TURN_MESSAGE})
             continue
-        calls = response.tool_calls if response.stop_reason not in ("refusal", "max_tokens") else []
+        calls = response.tool_calls if response.stop_reason not in ("refusal", "max_tokens", CONTEXT_FULL) else []
         if not calls:
             calls_to_run = [{"tool": "submit"}]
         else:

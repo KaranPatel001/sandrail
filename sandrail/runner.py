@@ -74,9 +74,14 @@ class RunRecord:
     patch: str = ""
 
     @property
-    def graded(self) -> bool:
-        """Whether the run has a score. Without one it counts neither as a pass nor as a failure."""
-        return self.status != "grade_error"
+    def scored(self) -> bool:
+        """Whether the result says anything about the model.
+
+        When a model call or the grading failed it doesn't, so the run counts neither as a pass
+        nor as a failure. That holds even if the patch so far passes: counting only the runs that
+        got lucky would raise the pass rate.
+        """
+        return self.status not in ("model_error", "grade_error")
 
     def to_json(self) -> str:
         return json.dumps(self.__dict__, ensure_ascii=False)
@@ -244,7 +249,7 @@ def run_benchmark(
             key = (record.task_id, record.run)
             if key not in wanted:
                 unselected.append(record)
-            elif record.status not in ("model_error", "grade_error"):
+            elif record.scored:
                 done[key] = record
 
     # Rewrite the file with the kept records, then append as runs finish.

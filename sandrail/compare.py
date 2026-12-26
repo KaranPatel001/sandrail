@@ -23,8 +23,8 @@ def clean(r: RunRecord) -> bool:
 class ResultSet:
     label: str
     path: Path
-    records: list[RunRecord]  # graded runs only
-    ungraded: int = 0
+    records: list[RunRecord]  # runs with a score only
+    left_out: int = 0
 
     @property
     def by_task(self) -> dict[str, list[RunRecord]]:
@@ -50,13 +50,13 @@ def load_result_set(path: Path | str, label: str | None = None) -> ResultSet:
     records = load_records(results)
     if not records:
         raise ValueError(f"{results} holds no complete run records")
-    graded = [r for r in records if r.graded]
-    if not graded:
-        raise ValueError(f"no run in {results} was graded; run it again with --resume")
+    scored = [r for r in records if r.scored]
+    if not scored:
+        raise ValueError(f"no run in {results} has a score; run it again with --resume")
     if label is None:
         models = sorted({r.model for r in records})
         label = models[0] if len(models) == 1 else path.name
-    return ResultSet(label=label, path=path, records=graded, ungraded=len(records) - len(graded))
+    return ResultSet(label=label, path=path, records=scored, left_out=len(records) - len(scored))
 
 
 def _labels_unique(sets: list[ResultSet]) -> None:
@@ -117,8 +117,9 @@ def render_comparison(sets: list[ResultSet], ks: tuple[int, ...] = (1,), iterati
         "pass@k is the unbiased estimator, averaged over tasks (n/a when a task has fewer than k runs).",
     ]
     for s in sets:
-        if s.ungraded:
-            lines += ["", f"{s.label}: {s.ungraded} run(s) left out because grading failed, so they have no score."]
+        if s.left_out:
+            lines += ["", f"{s.label}: {s.left_out} run(s) left out. They have no score, because a model call or the "
+                      "grading failed. `sandrail run --resume` runs them again."]
 
     # Paired differences against the baseline.
     lines += ["", "## Against the baseline", "",

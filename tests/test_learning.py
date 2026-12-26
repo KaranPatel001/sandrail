@@ -106,7 +106,7 @@ def test_group_size_changes_the_label(tmp_path):
 def test_bad_input_is_an_error_message(tmp_path, capsys):
     out = save(tmp_path / "r", [record(status="model_error", passed=False)])
     assert main(["signal", str(out)]) == 2
-    assert "every run in" in capsys.readouterr().err
+    assert "has a score; run it again with --resume" in capsys.readouterr().err
     save(out, runs(1, 2))
     for args, message in ((["--group", "1"], "--group must be at least 2"),
                           (["--group", "2"], "below 0.5, the most a group of 2 can reach"),

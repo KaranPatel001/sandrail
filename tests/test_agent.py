@@ -1,7 +1,7 @@
 import json
 
 from sandrail.agent import Agent, AgentConfig, trim
-from sandrail.models.base import Model, ModelResponse, Usage
+from sandrail.models.base import CONTEXT_FULL, Model, ModelResponse, ToolCall, Usage
 from sandrail.models.scripted import ScriptedModel
 from sandrail.sandbox import LocalSandbox
 
@@ -118,6 +118,20 @@ def test_refusal_ends_run(tmp_path):
         result = Agent(RefusingModel()).run("x", sb)
     assert result.status == "refusal"
     assert result.steps == 1
+
+
+def test_full_context_window_ends_run_without_running_cut_off_tools(tmp_path):
+    turn = ModelResponse(text="", stop_reason=CONTEXT_FULL, usage=Usage(10, 1),
+                         tool_calls=[ToolCall("1", "write_file", {"path": "new.txt", "content": "cut o"})])
+
+    class FullModel(RefusingModel):
+        def complete(self, system, messages, tools):
+            return turn
+
+    with make_sb(tmp_path) as sb:
+        result = Agent(FullModel()).run("x", sb)
+        assert not (sb.workspace / "new.txt").exists()
+    assert (result.status, result.tool_calls, result.error) == ("context_limit", 0, None)
 
 
 def test_model_error_ends_run(tmp_path):

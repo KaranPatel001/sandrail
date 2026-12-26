@@ -1,4 +1,4 @@
-"""When the sandbox breaks during grading there is no score, and the prompt matches the flag policy."""
+"""Runs that say nothing about the model have no score, and the prompt matches the flag policy."""
 
 import json
 
@@ -130,11 +130,12 @@ def test_run_report_resume_and_audit(tiny_task, tmp_path, monkeypatch, capsys):
         assert main([*args, "--out", str(out)]) == 0
     printed = capsys.readouterr().out
     assert "NONE  tiny run 1" in printed and "0/0 runs passed cleanly" in printed
-    assert f"1 run(s) could not be graded and have no score. To run them again, repeat this command with --resume {out}" in printed
+    assert "1 run(s) have no score, because a model call or the grading failed." in printed
+    assert f"To run them again, repeat this command with --resume {out}" in printed
     [r] = load_records(out / "results.jsonl")
-    assert r.status == "grade_error" and not r.graded
+    assert r.status == "grade_error" and not r.scored
     report = (out / "report.md").read_text(encoding="utf-8")
-    assert "| Pass rate (clean) | n/a (no run was graded) |" in report
+    assert "| Pass rate (clean) | n/a (no run has a score) |" in report
     assert "- `tiny` run 1: grading failed: GradingError: the sandbox failed: docker: Cannot connect" in report
 
     [a] = audit_results(out, reruns=2)
@@ -147,28 +148,67 @@ def test_run_report_resume_and_audit(tiny_task, tmp_path, monkeypatch, capsys):
     assert "1/1 runs passed cleanly" in capsys.readouterr().out
 
 
-def test_rates_leave_out_ungraded_runs():
+@pytest.mark.parametrize("passed", [True, False])
+def test_failed_model_call_has_no_score(tiny_task, tmp_path, capsys, monkeypatch, passed):
+    """Whether or not the patch it left behind happens to pass."""
+
+    def dies(task):
+        model = reference_model(task)
+        turns, complete = [], model.complete
+
+        def flaky(*args):
+            turns.append(complete(*args))
+            if turns[-1].stop_reason == "end_turn" or not passed:
+                raise RuntimeError("quota exhausted")
+            return turns[-1]
+
+        model.complete = flaky
+        return model
+
+    out = tmp_path / "out"
+    with monkeypatch.context() as m:
+        m.setattr(runner_mod, "model_factory", lambda *a, **kw: dies)
+        args = ["run", "--tasks", str(tiny_task.parent), "--task", "tiny", "--model", "scripted:reference"]
+        assert main([*args, "--out", str(out), "--audit", "--reruns", "1"]) == 0
+    printed = capsys.readouterr().out
+    assert "NONE  tiny run 1" in printed and "0/0 runs passed cleanly" in printed and "Graded:  0/0" in printed
+    [r] = load_records(out / "results.jsonl")
+    assert (r.status, r.passed, r.scored) == ("model_error", passed, False)
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "- `tiny` run 1: model call failed: RuntimeError: quota exhausted" in report
+    assert "| `tiny` | 1 | none | infra |" in (out / "audit.md").read_text(encoding="utf-8")
+    assert main([*args, "--resume", str(out)]) == 0
+    assert "1/1 runs passed cleanly" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("status", ["completed", "max_steps", "token_budget", "context_limit", "refusal"])
+def test_every_way_the_model_can_stop_is_scored(status):
+    assert record("a", status=status).scored
+
+
+def test_rates_leave_out_runs_without_a_score():
     records = [record("a"), record("a", passed=False, status="grade_error", run=2),
-               record("b", passed=False, status="grade_error"), record("c", passed=False)]
+               record("b", status="model_error", error="E: down"), record("c", passed=False)]
     s = summarize(records)
-    assert (s["runs"], s["graded"], s["clean_passed"], s["pass_rate"]) == (4, 2, 1, 0.5)
-    assert (s["graded_tasks"], s["tasks_solved_any"], s["tasks_solved_all"]) == (2, 1, 1)
+    assert (s["runs"], s["scored"], s["passed"], s["clean_passed"], s["pass_rate"]) == (4, 2, 1, 1, 0.5)
+    assert (s["scored_tasks"], s["tasks_solved_any"], s["tasks_solved_all"]) == (2, 1, 1)
     text = render_report(records, "m", "x", 2)
-    assert "| Pass rate (clean) | 1/2 (50.0%) |" in text and "| Runs not graded | 2 |" in text
+    assert "| Pass rate (clean) | 1/2 (50.0%) |" in text and "| Runs without a score | 2 |" in text
     assert "| `a` | 1/1 |" in text and "| `b` | 0/0 |" in text
-    assert "not graded" not in render_report([record("a")], "m", "x", 1).lower()
+    assert "- `b` run 1: model call failed: E: down" in text and "- `a` run 2: grading failed" in text
+    assert "a score" not in render_report([record("a")], "m", "x", 1).lower()
 
 
-def test_compare_leaves_out_ungraded_runs(tmp_path):
-    lines = [record("a"), record("a", passed=False, status="grade_error", run=2)]
+def test_compare_leaves_out_runs_without_a_score(tmp_path):
+    lines = [record("a"), record("a", passed=False, status="grade_error", run=2), record("a", status="model_error", run=3)]
     (tmp_path / "results.jsonl").write_text("".join(r.to_json() + "\n" for r in lines), encoding="utf-8")
     loaded = load_result_set(tmp_path, "A")
-    assert (len(loaded.records), loaded.ungraded) == (1, 1)
+    assert (len(loaded.records), loaded.left_out) == (1, 2)
     text = render_comparison([loaded, ResultSet("B", tmp_path, [record("a")])], iterations=50)
-    assert "| A | 1 | 1 | 1/1 = 100.0%" in text and "A: 1 run(s) left out because grading failed" in text
+    assert "| A | 1 | 1 | 1/1 = 100.0%" in text and "A: 2 run(s) left out. They have no score" in text
 
     (tmp_path / "results.jsonl").write_text(lines[1].to_json() + "\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="no run in .* was graded"):
+    with pytest.raises(ValueError, match="no run in .* has a score"):
         load_result_set(tmp_path)
 
 

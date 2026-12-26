@@ -1,9 +1,15 @@
 """Claude adapter tests against a fake client (no network, no API key)."""
 
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace as NS
 
+import anthropic
+import pytest
+
 from sandrail.agent import Agent
-from sandrail.models.base import ToolCall
+from sandrail.models.base import CONTEXT_FULL, ToolCall
 from sandrail.models.claude import DEFAULT_MODEL, FALLBACK_BETA, ClaudeModel
 from sandrail.sandbox import LocalSandbox
 from sandrail.tools import Toolbox, default_tools
@@ -128,3 +134,53 @@ def test_full_agent_loop_with_fake_claude(tmp_path):
     second = client.messages.calls[1]["messages"]
     assert second[-1]["content"][0]["tool_use_id"] == "t1"
     assert second[-1]["content"][0]["content"] == "edited x.py"
+
+
+@pytest.fixture
+def bad_request():
+    """The real SDK, talking to a local server that answers every call with a 400."""
+    replies = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            error = {"type": "invalid_request_error", "message": replies[-1]}
+            body = json.dumps({"type": "error", "error": error}).encode()
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    client = anthropic.Anthropic(api_key="test", base_url=f"http://127.0.0.1:{server.server_port}", max_retries=0)
+
+    def model(message, **kwargs):
+        replies.append(message)
+        return ClaudeModel(client=client, **kwargs)
+
+    yield model
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize("fallbacks", [True, False])
+def test_conversation_that_is_too_long_hits_the_context_limit(bad_request, tmp_path, fallbacks):
+    model = bad_request("prompt is too long: 1000321 tokens > 1000000 maximum", fallbacks=fallbacks)
+    assert model.complete("s", [{"role": "user", "content": "x"}], TOOLS).stop_reason == CONTEXT_FULL
+    (tmp_path / "repo").mkdir()
+    with LocalSandbox(tmp_path / "repo") as sb:
+        result = Agent(model).run("fix it", sb)
+    assert (result.status, result.error, result.retries) == ("context_limit", None, 0)
+
+
+def test_other_bad_requests_are_still_model_errors(bad_request, tmp_path):
+    model = bad_request("max_tokens: 16000 is out of range")
+    (tmp_path / "repo").mkdir()
+    with LocalSandbox(tmp_path / "repo") as sb:
+        result = Agent(model).run("fix it", sb)
+    assert result.status == "model_error" and "out of range" in result.error

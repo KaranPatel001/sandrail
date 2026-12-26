@@ -39,7 +39,7 @@ class SignalReport:
     label: str
     group: int
     min_useful: float
-    left_out: int  # runs without a score, or cut short by a failed model call
+    left_out: int  # runs without a score
     tasks: list[TaskSignal]
 
     def to_json(self) -> str:
@@ -94,14 +94,10 @@ def learning_signal(path: Path | str, group: int = 8, min_useful: float = 0.5) -
     results = load_result_set(path)
     by_task: dict[str, list[RunRecord]] = {}
     for r in results.records:
-        if r.status != "model_error":  # the provider failed, so the run says nothing about the model
-            by_task.setdefault(r.task_id, []).append(r)
-    if not by_task:
-        raise ValueError(f"every run in {path} ended in a failed model call; run it again with --resume")
+        by_task.setdefault(r.task_id, []).append(r)
     tasks = [judge(task_id, runs, group, min_useful) for task_id, runs in by_task.items()]
     tasks.sort(key=lambda t: (LABELS.index(t.label), t.task_id))
-    kept = sum(t.runs for t in tasks)
-    return SignalReport(results.label, group, min_useful, len(results.records) + results.ungraded - kept, tasks)
+    return SignalReport(results.label, group, min_useful, results.left_out, tasks)
 
 
 def _pct(x: float) -> str:
@@ -153,5 +149,5 @@ def render_signal(report: SignalReport) -> str:
             "",
         ]
     if report.left_out:
-        lines += [f"{report.left_out} run(s) left out: they have no score, or a model call failed.", ""]
+        lines += [f"{report.left_out} run(s) left out: they have no score, because a model call or the grading failed.", ""]
     return "\n".join(lines)

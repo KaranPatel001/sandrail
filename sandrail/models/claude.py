@@ -10,6 +10,9 @@ Notes on the request shape (current Claude models):
   (thinking blocks included), and the history is append-only.
 * Server-side refusal fallback is on by default (``fallbacks="default"``).
   If the whole chain still refuses, ``stop_reason == "refusal"`` ends the run.
+* A conversation that no longer fits the context window is a 400 "prompt is too
+  long". It is returned as the stop reason newer models use for a reply that
+  fills the window, so the agent loop handles both in one place.
 * Only ``text`` and ``tool_use`` blocks are read; every other block type is
   carried in ``raw`` and echoed back untouched.
 """
@@ -18,10 +21,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from .base import Model, ModelResponse, ToolCall, Usage
+from .base import CONTEXT_FULL, Model, ModelResponse, ToolCall, Usage
 
 DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+
+def _too_long(exc: Exception) -> bool:
+    # The API has no error type for this. A 400 is also a bad parameter, so the message decides.
+    return getattr(exc, "status_code", None) == 400 and "prompt is too long" in str(exc).lower()
 
 
 class ClaudeModel(Model):
@@ -106,10 +114,15 @@ class ClaudeModel(Model):
 
     def complete(self, system: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> ModelResponse:
         params = self.request_params(system, messages, tools)
-        if self.fallbacks:
-            response = self.client.beta.messages.create(**params)
-        else:
-            response = self.client.messages.create(**params)
+        try:
+            if self.fallbacks:
+                response = self.client.beta.messages.create(**params)
+            else:
+                response = self.client.messages.create(**params)
+        except Exception as exc:
+            if _too_long(exc):
+                return ModelResponse(text="[the conversation no longer fits the context window]", stop_reason=CONTEXT_FULL)
+            raise
         return self.parse(response)
 
     @staticmethod

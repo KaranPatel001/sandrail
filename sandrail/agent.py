@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, TextIO
 
-from .models.base import Model, ModelResponse, Usage
+from .models.base import CONTEXT_FULL, Model, ModelResponse, Usage
 from .retry import RetryPolicy, is_transient
 from .sandbox import Sandbox
 from .tools import Toolbox, default_tools
@@ -78,7 +78,7 @@ class AgentConfig:
 
 @dataclass
 class AgentResult:
-    status: str  # completed | max_steps | token_budget | refusal | model_error
+    status: str  # completed | max_steps | token_budget | context_limit | refusal | model_error
     steps: int
     usage: Usage
     final_text: str = ""
@@ -213,6 +213,10 @@ class Agent:
 
                 if response.stop_reason == "refusal":
                     status = "refusal"
+                    break
+                if response.stop_reason == CONTEXT_FULL:
+                    # Cut off like max_tokens, but there is no room left to go on.
+                    status = "context_limit"
                     break
                 if response.stop_reason == "max_tokens":
                     # The turn was cut off: tool inputs may be truncated, so nothing is run.

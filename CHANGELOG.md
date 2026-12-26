@@ -16,7 +16,6 @@ All notable changes to Sandrail are listed here. The format follows
   is rejected. `-v` names the pass-to-pass tests.
 - Tasks can have `wrong_fixes/` that their hidden tests must reject and `correct_fixes/` that they must
   accept. `sandrail validate` checks both, and all 12 starter tasks have them.
-
 - `sandrail signal DIR` labels each task `useful`, `too hard` or `too easy` for training the model that did
   the runs. A group of attempts that all pass or all fail teaches a model nothing, so it estimates how
   often a group would hold both, and marks labels that need more runs.
@@ -35,6 +34,8 @@ All notable changes to Sandrail are listed here. The format follows
   flagged, which stopped being true in 0.4.0. With `--flag-policy strict` the old rule applies and the
   prompt still says so. Agents may behave differently, so don't compare scores with 0.4.0.
 - `SandrailEnv.step` raises `GradingError` when the sandbox breaks during grading.
+- A run whose conversation no longer fits the model's context window ends as `context_limit` instead of
+  `model_error`. It still counts as a normal run.
 
 ### Fixed
 
@@ -42,6 +43,11 @@ All notable changes to Sandrail are listed here. The format follows
   the agent, and `SandrailEnv` returned a reward of 0. Such runs now get the status `grade_error` and
   no score, and `report.md`, `compare` and `audit` leave them out of the pass rate. A patch that breaks
   the sandbox by itself still counts as a failure.
+- A run cut short by a failed model call (`model_error`) counted against the pass rate in `report.md` and
+  `compare`, although `audit` left it out. No command counts it now, and `--resume` still runs it again.
+- A reply cut off because it filled the context window could have its incomplete tool calls run.
+- The reference solution of `slugify-separators` removed letters from the slug when `sep` contained
+  letters. Its hidden tests are unchanged, so this doesn't affect any score.
 
 ## [0.4.0] - 2026-12-25
 

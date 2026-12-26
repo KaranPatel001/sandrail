@@ -31,6 +31,23 @@ Outputs go to `results/<timestamp>-<model>/` unless you pass `--out`:
 Cost is an **estimate** based on the list prices in `sandrail/pricing.py`. It shows `n/a` for
 models that aren't in the table.
 
+## Runs without a score
+
+Some runs end for a reason that says nothing about the model. `report.md`, `compare`, `audit` and
+`signal` leave them out of every rate and say how many there were:
+
+- **`model_error`:** a model call failed and [retrying](architecture.md#transient-model-errors) didn't
+  help. The run is left out even if its patch passes, because keeping only the lucky ones would raise
+  the pass rate.
+- **`grade_error`:** [grading itself failed](grading.md#when-grading-itself-fails).
+
+Run them again with `--resume` before you compare models. Long runs make more model calls, so they are
+more likely to be cut short, and leaving them out can make the pass rate look better than it is.
+
+Every other status is scored, including `max_steps`, `token_budget`, `refusal` and `context_limit` (the
+conversation no longer fit the model's context window). Those are limits of the model or the settings
+you chose.
+
 ## Comparing runs
 
 ```bash
@@ -82,8 +99,7 @@ changes that share), otherwise `too hard` or `too easy`. The report looks like t
   step and token limits. A task that is too hard for one model can be useful for another.
 - **"Failed at a limit"** counts failed runs that ran out of steps or tokens. Such a task may only need
   a higher limit.
-- **A pass is a clean pass,** as in `report.md`. Runs without a score, and runs cut short by a failed
-  model call, are left out.
+- **A pass is a clean pass,** as in `report.md`. [Runs without a score](#runs-without-a-score) are left out.
 - `--json` prints the same data for scripts, and `--out FILE` writes it to a file.
 
 `useful` means a task gives the model something to compare. It doesn't show that training on it makes
@@ -95,9 +111,7 @@ the model better; only a training run can.
 same `--model`, `--tasks`, `--runs` and `--task` options as before. Runs already recorded in
 `DIR/results.jsonl` are kept and skipped, the rest are run, and the report is rebuilt from both.
 
-- Runs that ended in `model_error` or `grade_error` (see
-  [When grading itself fails](grading.md#when-grading-itself-fails)) are run again. The provider or the grader
-  failed there, not the model.
+- [Runs without a score](#runs-without-a-score) are run again.
 - Records outside the current selection (other `--task`s, or run numbers above `--runs`) stay in
   `results.jsonl`, but this invocation's report covers only the selection.
 - A half-written last line, left by a killed process, is ignored, so that run is redone.

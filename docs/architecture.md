@@ -64,7 +64,11 @@ A rate limit or a dropped connection says nothing about the model, so the agent 
 same request before giving up: up to 5 attempts per model call, waiting between 0.5 s and 30 s with
 exponential backoff and jitter, and honouring a `Retry-After` header. Retried errors are HTTP 408,
 409, 429, 500, 502, 503, 504 and 529, plus timeouts and connection failures. Everything else
-(a bad request, an invalid key, an exhausted quota) ends the run as `model_error` at once.
+(a bad request, an invalid key, an exhausted quota) ends the run as `model_error` at once. Such a run
+has [no score](usage.md#runs-without-a-score).
+
+The one exception is a conversation that no longer fits the model's context window. The API reports it
+as a bad request too, but it is a limit of the model, so the run ends as `context_limit` and is scored.
 
 Retries don't use up steps. Each one is written to the trajectory as a `retry` event, and the
 count is stored as `retries` in `results.jsonl`. The Claude adapter turns off the SDK's own retries

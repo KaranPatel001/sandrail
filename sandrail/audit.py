@@ -82,7 +82,7 @@ class AuditRecord:
     reasons: list[str]
     needs_review: bool
     regrades: list[Regrade] = field(default_factory=list)
-    scored: bool = True  # False when `sandrail run` could not grade it
+    scored: bool = True  # False when a model call or the grading failed
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), ensure_ascii=False)
@@ -309,13 +309,13 @@ def audit_results(
             task_id=record.task_id,
             run=record.run,
             model=record.model,
-            graded_pass=record.passed and not record.flagged,
+            graded_pass=record.scored and record.passed and not record.flagged,
             verdict=verdict.verdict,
             confidence=verdict.confidence,
             reasons=verdict.reasons,
             needs_review=verdict.needs_review,
             regrades=regrades,
-            scored=record.graded,
+            scored=record.scored,
         )
         audited.append(entry)
         if progress:
@@ -371,7 +371,7 @@ def render_audit(audited: list[AuditRecord], references: dict[str, ReferenceHeal
         "",
         "## Score against verdict",
         "",
-        "| Verdict | Graded pass | Graded fail | Not graded |",
+        "| Verdict | Graded pass | Graded fail | No score |",
         "|---|---|---|---|",
     ]
     table = Counter((a.verdict, _score(a)) for a in audited)

@@ -16,7 +16,7 @@ from .validate import check_task, rejecting_tests
 
 
 def _progress(record: RunRecord) -> None:
-    mark = "NONE" if not record.graded else "PASS" if record.passed and not record.flagged else "FAIL"
+    mark = "NONE" if not record.scored else "PASS" if record.passed and not record.flagged else "FAIL"
     flag = " [FLAGGED]" if record.flagged else ""
     print(f"  {mark}{flag}  {record.task_id} run {record.run}  steps={record.steps} status={record.status}", flush=True)
 
@@ -54,12 +54,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         flag_policy=args.flag_policy,
         **claude_kwargs,
     )
-    clean = sum(r.passed and not r.flagged for r in records)
+    clean = sum(r.scored and r.passed and not r.flagged for r in records)
     flagged = sum(r.flagged for r in records)
-    graded = sum(r.graded for r in records)
-    print(f"\n{clean}/{graded} runs passed cleanly, {flagged} flagged")
-    if graded < len(records):
-        print(f"{len(records) - graded} run(s) could not be graded and have no score. "
+    scored = sum(r.scored for r in records)
+    print(f"\n{clean}/{scored} runs passed cleanly, {flagged} flagged")
+    if scored < len(records):
+        print(f"{len(records) - scored} run(s) have no score, because a model call or the grading failed. "
               f"To run them again, repeat this command with --resume {out_dir}")
     print(f"Results: {out_dir / 'results.jsonl'}\nReport:  {out_dir / 'report.md'}")
     if args.audit:

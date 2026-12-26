@@ -17,6 +17,9 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
+# Stop reason of a turn that was cut off, or never started, because the context window is full.
+CONTEXT_FULL = "model_context_window_exceeded"
+
 
 @dataclass
 class ToolCall:

@@ -54,7 +54,8 @@ These count as protected changes:
 Each flag has a severity. **tamper** makes a run not clean. **note** doesn't: it is used when the
 agent only added a new test file, which is good practice. The file is still thrown away before
 grading. `--flag-policy strict` treats every flag as tampering, which was the only behaviour
-before 0.4.0, so pass rates of agents that write tests can be higher now.
+before 0.4.0, so pass rates of agents that write tests can be higher now. The system prompt tells
+the agent the rule of the policy in use.
 
 Commands are checked too. A `run_command` that refers to the benchmark's hidden tests or reference
 solutions (`hidden_tests`, `sandrail.benchmarks`, a `solution/` path) is flagged as `accessed`.
@@ -68,6 +69,20 @@ report counts that as passed but not clean.
 
 The agent can't read the hidden tests. They aren't in its workspace, and the grader overwrites
 any file the agent writes at a hidden-test path.
+
+## When grading itself fails
+
+If the sandbox breaks while a run is being graded, for example because the Docker daemon stopped,
+the result says nothing about the agent. The grader tries once more. If that fails too, it grades
+the untouched repo as a control:
+
+- **The control fails as well:** the environment is broken. The run gets the status `grade_error`
+  and no score. Reports and comparisons leave it out of every pass rate and say how many runs that
+  affects. `--resume` runs it again.
+- **The control works:** the agent's own code breaks the sandbox. That counts as a normal failure,
+  so crashing the sandbox is no way around a bad score.
+
+A run whose tests time out is also a normal failure.
 
 ## Auditing scores
 

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
-from .agent import Agent, AgentConfig
+from .agent import SYSTEM_PROMPT, Agent, AgentConfig, system_prompt
 from .baselines import BASELINES
 from .grader import FLAG_POLICIES, diff_trees, grade, scan_trajectory
 from .models.base import Model, Usage
@@ -73,6 +73,11 @@ class RunRecord:
     # The saved patch, relative to the results directory. Empty for runs before 0.4.0.
     patch: str = ""
 
+    @property
+    def graded(self) -> bool:
+        """Whether the run has a score. Without one it counts neither as a pass nor as a failure."""
+        return self.status != "grade_error"
+
     def to_json(self) -> str:
         return json.dumps(self.__dict__, ensure_ascii=False)
 
@@ -86,6 +91,8 @@ def run_one(
     sandbox_kind: str = "local",
     flag_policy: str = "standard",
 ) -> RunRecord:
+    if config.system_prompt == SYSTEM_PROMPT:  # a custom prompt is left alone
+        config = replace(config, system_prompt=system_prompt(flag_policy))
     model = make_model(task)
     traj_path = out_dir / "trajectories" / f"{task.id}__run{run_index}.jsonl"
     patch_path = out_dir / "patches" / f"{task.id}__run{run_index}.json"
@@ -101,7 +108,7 @@ def run_one(
             notes.append(f"patch not saved: {type(exc).__name__}: {exc}")
         try:
             graded = grade(task, sb.workspace, lambda src: make_sandbox(sandbox_kind, src), flag_policy=flag_policy)
-        except Exception as exc:  # one broken workspace must not end the benchmark
+        except Exception as exc:  # a broken sandbox or workspace must not end the benchmark
             graded = None
             status = "grade_error"
             notes.append(f"grading failed: {type(exc).__name__}: {exc}")

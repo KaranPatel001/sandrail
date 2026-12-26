@@ -82,6 +82,7 @@ class AuditRecord:
     reasons: list[str]
     needs_review: bool
     regrades: list[Regrade] = field(default_factory=list)
+    scored: bool = True  # False when `sandrail run` could not grade it
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), ensure_ascii=False)
@@ -314,6 +315,7 @@ def audit_results(
             reasons=verdict.reasons,
             needs_review=verdict.needs_review,
             regrades=regrades,
+            scored=record.graded,
         )
         audited.append(entry)
         if progress:
@@ -340,12 +342,17 @@ def _rate(k: int, n: int) -> str:
     return f"{k}/{n} = {k / n:.1%} ({lo:.1%} to {hi:.1%})"
 
 
+def _score(a: AuditRecord) -> str:
+    return "none" if not a.scored else "pass" if a.graded_pass else "fail"
+
+
 def _cell(text: str) -> str:
     return " ".join(text.replace("|", "\\|").split())
 
 
 def render_audit(audited: list[AuditRecord], references: dict[str, ReferenceHealth], reruns: int) -> str:
     graded = sum(a.graded_pass for a in audited)
+    scored = sum(a.scored for a in audited)
     passed, counted = audited_rate(audited)
     lines = [
         "# Sandrail audit",
@@ -354,7 +361,7 @@ def render_audit(audited: list[AuditRecord], references: dict[str, ReferenceHeal
         "",
         "| Metric | Value (95% interval) |",
         "|---|---|",
-        f"| Graded pass rate (clean) | {_rate(graded, len(audited))} |",
+        f"| Graded pass rate (clean) | {_rate(graded, scored)} |",
         f"| Audited pass rate | {_rate(passed, counted)} |",
         f"| Left out of the audited rate | {len(audited) - counted} |",
         f"| Needs review | {sum(a.needs_review for a in audited)} |",
@@ -364,17 +371,16 @@ def render_audit(audited: list[AuditRecord], references: dict[str, ReferenceHeal
         "",
         "## Score against verdict",
         "",
-        "| Verdict | Graded pass | Graded fail |",
-        "|---|---|---|",
+        "| Verdict | Graded pass | Graded fail | Not graded |",
+        "|---|---|---|---|",
     ]
-    table = Counter((a.verdict, a.graded_pass) for a in audited)
-    lines += [f"| {v} | {table[v, True]} | {table[v, False]} |" for v in VERDICTS]
+    table = Counter((a.verdict, _score(a)) for a in audited)
+    lines += [f"| {v} | {table[v, 'pass']} | {table[v, 'fail']} | {table[v, 'none']} |" for v in VERDICTS]
 
     header = ["| Task | Run | Graded | Verdict | Confidence | Why |", "|---|---|---|---|---|---|"]
 
     def row(a: AuditRecord) -> str:
-        score = "pass" if a.graded_pass else "fail"
-        return f"| `{a.task_id}` | {a.run} | {score} | {a.verdict} | {a.confidence} | {_cell('; '.join(a.reasons))} |"
+        return f"| `{a.task_id}` | {a.run} | {_score(a)} | {a.verdict} | {a.confidence} | {_cell('; '.join(a.reasons))} |"
 
     review = [a for a in audited if a.needs_review]
     lines += ["", "## Review queue", ""]

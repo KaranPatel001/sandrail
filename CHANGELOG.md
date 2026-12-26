@@ -27,6 +27,17 @@ All notable changes to Sandrail are listed here. The format follows
 - `sandrail validate` checks every test instead of only the overall result. It now rejects tasks
   where a hidden test can't be imported, stops in a fixture, is skipped or doesn't run on the buggy
   repo, and tasks whose visible tests fail there. Tasks that validated with 0.4.0 can be rejected.
+- **The default system prompt now allows new test files.** It still said that adding one gets a run
+  flagged, which stopped being true in 0.4.0. With `--flag-policy strict` the old rule applies and the
+  prompt still says so. Agents may behave differently, so don't compare scores with 0.4.0.
+- `SandrailEnv.step` raises `GradingError` when the sandbox breaks during grading.
+
+### Fixed
+
+- A sandbox that broke during grading, for example because Docker stopped, was scored as a failure of
+  the agent, and `SandrailEnv` returned a reward of 0. Such runs now get the status `grade_error` and
+  no score, and `report.md`, `compare` and `audit` leave them out of the pass rate. A patch that breaks
+  the sandbox by itself still counts as a failure.
 
 ## [0.4.0] - 2026-12-25
 

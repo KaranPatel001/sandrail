@@ -28,6 +28,11 @@ env.close()
   penalty makes trying it cost something.
 - **Hitting `max_steps`** without submitting grades the episode anyway and returns
   `truncated=True`.
+- **When grading itself fails,** for example because Docker stopped, there is no reward. `step`
+  raises `GradingError` (from `sandrail.grader`) instead of returning 0, which would punish the
+  policy for something it didn't do. The episode stays open: fix the sandbox and send `submit`
+  again, or call `reset()` to drop the episode. Code that breaks the sandbox by itself still gets a
+  normal failing reward.
 - **`run_episode(env, model)`** rolls out any `Model` as the policy (scripted, or a real provider)
   and returns the reward, the pass/flag result, token usage and every transition. That's enough to
   collect trajectories for analysis or training.

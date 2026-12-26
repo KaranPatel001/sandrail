@@ -55,7 +55,8 @@ The first directory is the baseline. The comparison shows:
 same `--model`, `--tasks`, `--runs` and `--task` options as before. Runs already recorded in
 `DIR/results.jsonl` are kept and skipped, the rest are run, and the report is rebuilt from both.
 
-- Runs that ended in `model_error` or `grade_error` are run again. The provider or the grader
+- Runs that ended in `model_error` or `grade_error` (see
+  [When grading itself fails](grading.md#when-grading-itself-fails)) are run again. The provider or the grader
   failed there, not the model.
 - Records outside the current selection (other `--task`s, or run numbers above `--runs`) stay in
   `results.jsonl`, but this invocation's report covers only the selection.

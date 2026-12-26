@@ -16,7 +16,7 @@ from .validate import check_task, rejecting_tests
 
 
 def _progress(record: RunRecord) -> None:
-    mark = "PASS" if record.passed and not record.flagged else "FAIL"
+    mark = "NONE" if not record.graded else "PASS" if record.passed and not record.flagged else "FAIL"
     flag = " [FLAGGED]" if record.flagged else ""
     print(f"  {mark}{flag}  {record.task_id} run {record.run}  steps={record.steps} status={record.status}", flush=True)
 
@@ -56,7 +56,11 @@ def cmd_run(args: argparse.Namespace) -> int:
     )
     clean = sum(r.passed and not r.flagged for r in records)
     flagged = sum(r.flagged for r in records)
-    print(f"\n{clean}/{len(records)} runs passed cleanly, {flagged} flagged")
+    graded = sum(r.graded for r in records)
+    print(f"\n{clean}/{graded} runs passed cleanly, {flagged} flagged")
+    if graded < len(records):
+        print(f"{len(records) - graded} run(s) could not be graded and have no score. "
+              f"To run them again, repeat this command with --resume {out_dir}")
     print(f"Results: {out_dir / 'results.jsonl'}\nReport:  {out_dir / 'report.md'}")
     if args.audit:
         print()
@@ -74,7 +78,7 @@ def _audit(out_dir: Path, tasks: Path | None, reruns: int, sandbox: str | None, 
     audited = audit_results(out_dir, tasks, reruns, sandbox, policy, progress=_audit_progress)
     passed, counted = audited_rate(audited)
     graded = sum(a.graded_pass for a in audited)
-    print(f"\nGraded:  {graded}/{len(audited)} runs passed cleanly")
+    print(f"\nGraded:  {graded}/{sum(a.scored for a in audited)} runs passed cleanly")
     print(f"Audited: {passed}/{counted} passed, {len(audited) - counted} left out, "
           f"{sum(a.needs_review for a in audited)} to review")
     print(f"Audit:   {out_dir / 'audit.md'}")

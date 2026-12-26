@@ -215,7 +215,7 @@ changelog.
 
 | Metric | Definition |
 |---|---|
-| Graded pass rate | Today's clean pass rate, unchanged. |
+| Graded pass rate | Today's clean pass rate, unchanged (runs that could not be graded are left out). |
 | Audited pass rate | `pass` ÷ (all runs − `infra` − `flaky`), with a Wilson interval. |
 | Suspected false-pass rate | `suspected_false_pass` ÷ graded passes. |
 | Suspected false-negative rate | `suspected_false_negative` ÷ graded fails. |

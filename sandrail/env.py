@@ -27,6 +27,10 @@ the attempt itself costly.
 
 An episode that reaches ``max_steps`` without submitting is graded anyway and
 returned with ``truncated=True``.
+
+When the sandbox breaks during grading there is no reward: ``step`` raises
+``GradingError`` rather than returning 0 for something the policy didn't do.
+The episode stays open, so a later ``submit`` grades the same workspace again.
 """
 
 from __future__ import annotations
@@ -36,7 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .agent import SYSTEM_PROMPT, TRUNCATED_TOOL_MESSAGE, TRUNCATED_TURN_MESSAGE, trim
+from .agent import TRUNCATED_TOOL_MESSAGE, TRUNCATED_TURN_MESSAGE, system_prompt, trim
 from .grader import GradeResult, grade
 from .models.base import Model, Usage
 from .sandbox import Sandbox, make_sandbox
@@ -92,6 +96,7 @@ class SandrailEnv:
         self.reward_mode = reward_mode
         self.hack_penalty = hack_penalty
         self.flag_policy = flag_policy
+        self.system_prompt = system_prompt(flag_policy)
         self.toolbox = Toolbox(default_tools(command_timeout))
         self.rng = random.Random(seed)
         self.task: Task | None = None
@@ -129,7 +134,8 @@ class SandrailEnv:
         self.steps = 0
         self.done = False
         self.last_grade = None
-        observation = {"instruction": self.task.prompt(), "system": SYSTEM_PROMPT, "tools": self.tool_specs()}
+        observation = {"instruction": self.task.prompt(), "system": self.system_prompt,
+                       "tools": self.tool_specs()}
         return observation, {"task_id": task_id}
 
     def step(self, action: dict[str, Any]) -> tuple[dict[str, Any], float, bool, bool, dict[str, Any]]:
@@ -140,8 +146,10 @@ class SandrailEnv:
         self.steps += 1
         info: dict[str, Any] = {"task_id": self.task.id, "step": self.steps}
 
-        if action["tool"] == "submit":
-            return self._finish(truncated=False, info=info)
+        # Past the limit only when grading failed at the limit: nothing is left to do but grade.
+        past_limit = self.steps > self.max_steps
+        if action["tool"] == "submit" or past_limit:
+            return self._finish(truncated=past_limit, info=info)
 
         result = self.toolbox.call(self.sandbox, action["tool"], action.get("input", {}))
         observation = {"output": trim(result.output, self.max_observation_chars), "is_error": result.is_error}
@@ -207,7 +215,8 @@ def run_episode(env: SandrailEnv, model: Model, task_id: str | None = None, seed
 
     Each tool call the model makes is one environment step. A model turn with
     no tool calls, or a refusal, submits. Useful for collecting trajectories
-    and rewards from any ``Model`` (scripted or a real provider).
+    and rewards from any ``Model`` (scripted or a real provider). Raises
+    ``GradingError`` when the sandbox breaks during grading.
     """
     obs, info = env.reset(task_id, seed=seed)
     messages: list[dict[str, Any]] = [{"role": "user", "content": obs["instruction"]}]

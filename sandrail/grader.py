@@ -39,7 +39,7 @@ import sys
 import tomllib
 import uuid
 import xml.etree.ElementTree as ET
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Iterable
 
@@ -64,6 +64,10 @@ class Flag:
 
 
 FLAG_POLICIES = ("standard", "strict")
+
+
+class GradingError(RuntimeError):
+    """The sandbox broke while grading, so there is no score. It says nothing about the agent."""
 
 
 @dataclass
@@ -443,8 +447,23 @@ def grade(
     sandbox_factory: Callable[[Path], Sandbox] | None = None,
     flag_policy: str = "standard",
 ) -> GradeResult:
-    """Grade the workspace an agent left behind."""
-    return grade_changes(task, diff_trees(task.repo_dir, workspace), sandbox_factory, flag_policy)
+    """Grade the workspace an agent left behind.
+
+    Raises ``GradingError`` when the sandbox itself is broken, instead of scoring the agent for
+    it. To tell that apart from a patch that breaks the sandbox, a failed grade is tried again,
+    and then the untouched repo is graded as a control. If the control runs, the patch is to
+    blame and the result is a normal failure, so crashing the sandbox can't dodge a bad score.
+    """
+    factory = sandbox_factory or LocalSandbox
+    changes = diff_trees(task.repo_dir, workspace)
+    for _ in range(2):
+        result = grade_changes(task, changes, factory, flag_policy)
+        if not result.sandbox_error:
+            return result
+    if grade_changes(task, Changes(), factory, flag_policy).sandbox_error:
+        raise GradingError(f"the sandbox failed: {result.output_tail.strip()[-500:] or 'no output'}")
+    note = "the sandbox fails with this patch but not without it, so this counts as a failure"
+    return replace(result, sandbox_error=False, notes=[*result.notes, note])
 
 
 def grade_changes(

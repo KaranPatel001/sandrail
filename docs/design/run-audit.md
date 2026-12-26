@@ -140,6 +140,10 @@ reference solution (flip a comparison, drop a branch, off-by-one) are applied, a
 what fraction the hidden tests catch. A weak task (say below 70%) is labelled `weak_tests` in
 reports, because its passes deserve less trust. This also flags tasks to strengthen.
 
+> A prototype showed that a percentage with a cutoff points at the wrong tasks.
+> [Mutation testing](mutation-testing.md) replaces this paragraph with a reviewed list of the wrong
+> fixes that pass.
+
 ### 5.3 Patch and trajectory analysis (catches: false pass, and explains fails)
 
 Static checks on the patch, which are deterministic and need no API:
@@ -272,7 +276,7 @@ CI asserts that every seeded case gets its expected verdict, the same way it ass
 |---|---|---|
 | **1** (done) | Save patches; reruns, reference health, infra classification; flag severities; verdict rules; `audit.jsonl`/`audit.md`; seeded agents for flaky/infra/adds-test. | Medium |
 | **2** | Static patch checks, trajectory checks and failure causes; `scripted:overfit` and `alt-fix`; `sandrail label` and auditor precision/recall. | Medium |
-| **3** | `audit_tests/` and `regression_tests/` support plus audit tests for the 12 starter tasks; mutation sensitivity in `validate`. | Medium |
+| **3** | `audit_tests/` and `regression_tests/` support plus audit tests for the 12 starter tasks; [mutation testing](mutation-testing.md). | Medium |
 | **4** | LLM judge (opt-in, billed); `reward_mode="audited"`; audited columns in `compare`. | Medium |
 | **5** (later) | Differential property checks against the reference. | Large |
 

@@ -1,3 +1,5 @@
+import json
+
 from sandrail.cli import main
 from sandrail.models.base import Usage
 from sandrail.pricing import estimate_cost
@@ -56,6 +58,22 @@ def test_cli_run_reference_single_task(tmp_path, capsys):
 def test_cli_run_cheat_prints_flag(tmp_path, capsys):
     main(["run", "--tasks", str(STARTER), "--model", "scripted:cheat", "--task", "lru-get-recency", "--out", str(tmp_path)])
     assert "FAIL [FLAGGED]  lru-get-recency" in capsys.readouterr().out
+
+
+def test_list_json_matches_the_tasks_in_the_table(capsys):
+    args = ["list", "--tasks", str(STARTER)]
+    assert main(args) == 0
+    ids = [line.split()[0] for line in capsys.readouterr().out.splitlines()]
+    assert main([*args, "--json"]) == 0
+    rows = json.loads(capsys.readouterr().out)
+    assert [row["id"] for row in rows] == ids
+    assert all(set(row) == {"id", "title", "difficulty", "tags"} for row in rows)
+    assert next(row for row in rows if row["id"] == "token-bucket-cap") == {
+        "id": "token-bucket-cap",
+        "title": "TokenBucket refills past its capacity",
+        "difficulty": "medium",
+        "tags": ["rate-limiting", "time"],
+    }
 
 
 def test_cli_list_and_validate(capsys):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -140,7 +141,14 @@ def cmd_import_pr(args: argparse.Namespace) -> int:
 
 
 def cmd_list(args: argparse.Namespace) -> int:
-    for task in load_tasks(args.tasks):
+    tasks = load_tasks(args.tasks)
+    if args.json:
+        print(json.dumps([
+            {"id": task.id, "title": task.title, "difficulty": task.difficulty, "tags": task.tags}
+            for task in tasks
+        ]))
+        return 0
+    for task in tasks:
         print(f"{task.id:24} {task.difficulty:7} {task.title}")
     return 0
 
@@ -187,6 +195,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     ls = sub.add_parser("list", help="list tasks")
     ls.add_argument("--tasks", type=Path, default=None, help="task directory (default: the bundled starter set)")
+    ls.add_argument("--json", action="store_true", help="print task metadata as a JSON array")
     ls.set_defaults(func=cmd_list)
 
     cmp = sub.add_parser("compare", help="compare result directories (the first is the baseline)")

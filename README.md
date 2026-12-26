@@ -54,6 +54,7 @@ confirmed four ways to do it, and each now has a regression test:
 | `sandrail compare A B` | Compares runs, with confidence intervals, pass@k and per-task differences |
 | `sandrail audit DIR` | Grades saved patches again to find scores that don't hold up. |
 | `sandrail import-pr owner/repo#123` | Turns a merged bug-fix PR into a draft task |
+| `sandrail list` | Lists tasks as a table. Add `--json` for an array of objects with `id`, `title`, `difficulty` and `tags`. |
 | `sandrail validate` | Checks that hidden tests fail before the fix and pass after it |
 
 There is also a Gym-style [RL environment](https://github.com/KaranPatel001/sandrail/blob/main/docs/rl-environment.md) over the same tools and

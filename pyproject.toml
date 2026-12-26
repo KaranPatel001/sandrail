@@ -13,8 +13,10 @@ authors = [{ name = "Karan Patel" }]
 keywords = ["llm", "agents", "evals", "benchmark", "coding-agent", "reward-hacking"]
 classifiers = [
     "Development Status :: 3 - Alpha",
+    "Environment :: Console",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -37,6 +39,8 @@ sandrail = "sandrail.cli:main"
 [project.urls]
 Homepage = "https://github.com/KaranPatel001/sandrail"
 Repository = "https://github.com/KaranPatel001/sandrail"
+Documentation = "https://github.com/KaranPatel001/sandrail/tree/main/docs"
+Changelog = "https://github.com/KaranPatel001/sandrail/blob/main/CHANGELOG.md"
 Issues = "https://github.com/KaranPatel001/sandrail/issues"
 
 [tool.setuptools]

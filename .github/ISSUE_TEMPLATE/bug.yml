@@ -20,6 +20,7 @@ body:
     id: env
     attributes:
       label: Versions
-      placeholder: Sandrail 0.3.0, Python 3.12, Windows 11, local sandbox
+      description: "`python -m pip show sandrail` prints the Sandrail version."
+      placeholder: Sandrail 0.4.0, Python 3.12, Windows 11, local sandbox
     validations:
       required: true

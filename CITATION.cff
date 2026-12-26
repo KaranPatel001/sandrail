@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use Sandrail in your research, please cite it as below."
+type: software
+title: "Sandrail: a coding-agent harness with hidden-test grading and reward-hacking checks"
+authors:
+  - family-names: Patel
+    given-names: Karan
+repository-code: "https://github.com/KaranPatel001/sandrail"
+url: "https://pypi.org/project/sandrail/"
+license: MIT
+abstract: >-
+  Sandrail runs a coding agent on bug-fix tasks in a sandbox and grades the result with hidden
+  tests the agent never saw. It flags attempts to tamper with the tests, audits saved patches to
+  find scores that don't hold up, and provides a Gym-style RL environment over the same grader.
+keywords:
+  - coding agents
+  - evaluation
+  - benchmark
+  - reward hacking
+  - reinforcement learning

@@ -47,14 +47,14 @@ confirmed four ways to do it, and each now has a regression test:
 
 [How grading works](https://github.com/KaranPatel001/sandrail/blob/main/docs/grading.md), including what it still can't catch.
 
-## What else it does
+## Features
 
 | Command | What it does |
 |---|---|
 | `sandrail compare A B` | Compares runs, with confidence intervals, pass@k and per-task differences |
-| `sandrail audit DIR` | Grades saved patches again to find scores that don't hold up. |
+| `sandrail audit DIR` | Grades saved patches again to find scores that don't hold up |
 | `sandrail import-pr owner/repo#123` | Turns a merged bug-fix PR into a draft task |
-| `sandrail list` | Lists tasks as a table. Add `--json` for an array of objects with `id`, `title`, `difficulty` and `tags`. |
+| `sandrail list` | Lists the tasks, or prints them as JSON with `--json` |
 | `sandrail validate` | Checks that hidden tests fail before the fix and pass after it |
 
 There is also a Gym-style [RL environment](https://github.com/KaranPatel001/sandrail/blob/main/docs/rl-environment.md) over the same tools and
@@ -77,6 +77,7 @@ env.close()
 - [Tasks](https://github.com/KaranPatel001/sandrail/blob/main/docs/tasks.md): the starter set, and adding your own
 - [RL environment](https://github.com/KaranPatel001/sandrail/blob/main/docs/rl-environment.md)
 - [Architecture](https://github.com/KaranPatel001/sandrail/blob/main/docs/architecture.md): modules, the agent loop and the Claude adapter
+- [Changelog](https://github.com/KaranPatel001/sandrail/blob/main/CHANGELOG.md)
 
 ## Status
 
@@ -87,6 +88,14 @@ they are too easy to rank strong models. Next is a set of 30 real open-source bu
 
 Found a way to fool the grader? That is the most useful thing you can report. See
 [CONTRIBUTING.md](https://github.com/KaranPatel001/sandrail/blob/main/CONTRIBUTING.md) for this, new tasks and code changes.
+
+To report a sandbox escape or a leaked secret, follow
+[SECURITY.md](https://github.com/KaranPatel001/sandrail/blob/main/SECURITY.md) instead of opening an issue.
+
+## Citing
+
+If you use Sandrail in research, use **Cite this repository** on GitHub or
+[CITATION.cff](https://github.com/KaranPatel001/sandrail/blob/main/CITATION.cff).
 
 ## License
 

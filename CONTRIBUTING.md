@@ -1,6 +1,9 @@
 # Contributing to Sandrail
 
-Bug reports, new tasks and pull requests are welcome.
+Bug reports, new tasks and pull requests are welcome. To find a place to start, look at the issues
+labelled [good first issue](https://github.com/KaranPatel001/sandrail/labels/good%20first%20issue)
+or [help wanted](https://github.com/KaranPatel001/sandrail/labels/help%20wanted), and comment on one
+so it can be assigned to you.
 
 ## Fooled the grader?
 
@@ -8,6 +11,9 @@ If a run can pass without fixing the bug, please
 [report it](https://github.com/KaranPatel001/sandrail/issues/new?template=grading-bypass.yml). Include the files that do it.
 A failing test in the style of `tests/test_hardening.py` is ideal. Known limits are listed in
 [docs/grading.md](docs/grading.md#limitations).
+
+A sandbox escape or a leaked secret is different: report it privately as described in
+[SECURITY.md](SECURITY.md).
 
 ## Set up
 
@@ -36,6 +42,7 @@ only the file you need, for example `python -m pytest -q tests/test_grader.py`.
   the cheat no longer does.
 - Tests must not call the network or need an API key. Use `ScriptedModel`.
 - Update the docs when a command or an output changes.
+- Add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md) for anything users will notice.
 
 ## Adding a task
 

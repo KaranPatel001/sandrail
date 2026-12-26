@@ -1,0 +1,99 @@
+# Changelog
+
+All notable changes to Sandrail are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). Before 1.0, a minor version can change behaviour.
+
+## [Unreleased]
+
+### Added
+
+- `sandrail list --json` prints task metadata as a JSON array
+  ([#6](https://github.com/KaranPatel001/sandrail/pull/6), by @VENKATESH7569).
+
+## [0.4.0] - 2026-12-25
+
+### Added
+
+- `sandrail audit DIR` grades each saved patch again, in alternating test order, next to the
+  task's reference solution. It reports suspected false passes, suspected false negatives, flaky
+  results and broken environments, with an audited pass rate next to the original one.
+- `sandrail run --audit` runs the audit as soon as the benchmark finishes.
+- Every run saves the patch the agent made.
+- `scripted:adds-test` baseline.
+- Documentation in `docs/` and a demo in the README.
+
+### Changed
+
+- An agent that only adds a new test file is no longer marked as cheating. The file is still
+  discarded before grading and is listed as a note, so pass rates of agents that write tests can
+  go up compared with 0.3.0. `--flag-policy strict` keeps the old behaviour, and `SandrailEnv`
+  takes `flag_policy` too.
+
+### Notes
+
+- Results from before 0.4.0 have no saved patch, so they cannot be audited.
+
+## [0.3.0] - 2026-11-30
+
+### Added
+
+- `SandrailEnv`, a Gym-style RL environment with a reward-hacking penalty, and `run_episode` for
+  rolling out any model.
+- `sandrail compare` with Wilson intervals, unbiased pass@k, paired bootstrap differences and a
+  per-task matrix.
+- `sandrail import-pr owner/repo#123` turns a merged bug-fix PR into a draft task.
+
+### Changed
+
+- `test_command` in `task.yaml` must start with `python -m pytest`.
+
+### Security
+
+Fixes from a code audit of the grader and sandboxes:
+
+- Grading runs a pinned pytest (`python -P`, a trusted copy of the original config, and a JUnit
+  report outside the workspace). A run passes only if every expected hidden test passed, so
+  shadowing pytest, injecting plugins through config, skipping hidden tests or faking the exit code
+  no longer passes.
+- Config files are compared after parsing, `pytest.toml` and `.pytest.toml` are protected, and
+  modules that shadow the standard library or installed packages are flagged.
+- Docker containers are named, killed on timeout and run without capabilities. Only allowlisted
+  environment variables reach commands.
+
+### Fixed
+
+- Timed-out commands no longer hang the run.
+- Tool calls from turns cut off by `max_tokens` are not executed.
+- Grading crashes are recorded as `grade_error`, `--resume` keeps records outside the selection,
+  and cost is priced per serving model.
+
+## [0.2.0] - 2026-11-19
+
+### Added
+
+- Transient model errors (rate limits, timeouts, connection failures, 5xx and 529 responses) are
+  retried with exponential backoff and jitter, up to 5 attempts per call, honouring `Retry-After`.
+- `sandrail run --resume DIR` keeps the runs already recorded and runs the rest.
+
+### Changed
+
+- The Claude adapter turns off the Anthropic SDK's own retries, so the two retry layers don't
+  multiply.
+
+## [0.1.0] - 2026-11-16
+
+### Added
+
+- Local and Docker sandboxes, workspace-confined tools, and an append-only agent loop with step and
+  token limits.
+- Claude adapter on the official `anthropic` SDK, and scripted models for offline testing.
+- Grader that applies only source changes, runs hidden tests and flags edits to tests,
+  `conftest.py` and pytest config.
+- 12 original starter tasks bundled in the package, with reference, cheat and no-op baselines.
+
+[Unreleased]: https://github.com/KaranPatel001/sandrail/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/KaranPatel001/sandrail/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/KaranPatel001/sandrail/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/KaranPatel001/sandrail/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/KaranPatel001/sandrail/releases/tag/v0.1.0

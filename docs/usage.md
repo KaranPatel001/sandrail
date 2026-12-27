@@ -3,6 +3,25 @@
 The starter benchmark ships inside the package, so `--tasks` is optional. Inside a source checkout
 (`pip install -e ".[dev]"`), `./benchmarks/starter` is used instead.
 
+## List tasks for a script
+
+`sandrail list --json` prints a JSON array in the same order as the table. Each object has
+`id`, `title`, `difficulty` and `tags` (a list of strings). For example, to print the IDs of
+starter tasks tagged `parsing` from a source checkout:
+
+```bash
+sandrail list --tasks benchmarks/starter --json > tasks.json
+```
+
+```python
+import json
+
+with open("tasks.json", encoding="utf-8") as f:
+    for task in json.load(f):
+        if "parsing" in task["tags"]:
+            print(task["id"])
+```
+
 ## Commands and outputs
 
 ```bash

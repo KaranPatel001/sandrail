@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from sandrail.sandbox import LocalSandbox
-from sandrail.tools import PathEscapeError, Toolbox, default_tools, resolve_in_workspace
+from sandrail.tools import MAX_SEARCH_MATCHES, PathEscapeError, Toolbox, default_tools, resolve_in_workspace
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def test_resolve_allows_inside(tmp_path):
 
 def test_tool_specs_have_json_schemas(tb):
     specs = tb.specs()
-    assert {s["name"] for s in specs} == {"list_files", "read_file", "edit_file", "write_file", "run_command"}
+    assert {s["name"] for s in specs} == {"list_files", "search", "read_file", "edit_file", "write_file", "run_command"}
     for s in specs:
         schema = s["input_schema"]
         assert schema["type"] == "object"
@@ -49,6 +49,52 @@ def test_list_files(sb, tb):
     assert r.output.splitlines() == ["README.md", "src/app.py"]
     assert tb.call(sb, "list_files", {"path": "src"}).output == "src/app.py"
     assert tb.call(sb, "list_files", {"path": "nope"}).is_error
+
+
+def test_search(sb, tb):
+    r = tb.call(sb, "search", {"pattern": r"def \w+\("})
+    assert not r.is_error
+    assert r.output.splitlines() == ["src/app.py:1: def f():", "src/app.py:5: def g():"]
+    assert tb.call(sb, "search", {"pattern": "hello"}).output == "README.md:1: hello"
+    assert tb.call(sb, "search", {"pattern": "hello", "path": "src"}).output == "(no matches)"
+    assert tb.call(sb, "search", {"pattern": "g", "path": "src/app.py"}).output == "src/app.py:5: def g():"
+
+
+def test_search_skips_ignored_dirs_and_binary_files(sb, tb):
+    (sb.workspace / ".venv").mkdir()
+    (sb.workspace / ".venv" / "lib.py").write_bytes(b"hello\n")
+    (sb.workspace / "data.bin").write_bytes(b"\x00\nhello\n")
+    assert tb.call(sb, "search", {"pattern": "hello"}).output == "README.md:1: hello"
+
+
+def test_search_limits_matches(sb, tb):
+    big = sb.workspace / "big.txt"
+    big.write_bytes(b"needle\n" * MAX_SEARCH_MATCHES)
+    assert "truncated" not in tb.call(sb, "search", {"pattern": "needle"}).output
+    big.write_bytes(b"needle\n" * (MAX_SEARCH_MATCHES + 1))
+    lines = tb.call(sb, "search", {"pattern": "needle"}).output.splitlines()
+    assert len(lines) == MAX_SEARCH_MATCHES + 1
+    assert "truncated" in lines[-1]
+
+
+@pytest.mark.parametrize("pattern", ["(", "a{99999999999999999999}"])
+def test_search_invalid_pattern_is_error(sb, tb, pattern):
+    r = tb.call(sb, "search", {"pattern": pattern})
+    assert r.is_error and "invalid regular expression" in r.output
+
+
+def test_search_cannot_leave_workspace(sb, tb, tmp_path):
+    r = tb.call(sb, "search", {"pattern": "x", "path": "../"})
+    assert r.is_error and "escapes" in r.output
+    assert tb.call(sb, "search", {"pattern": "x", "path": "nope"}).is_error
+
+    secret = tmp_path / "secret.txt"
+    secret.write_bytes(b"top secret\n")
+    try:
+        (sb.workspace / "link.txt").symlink_to(secret)
+    except OSError:
+        pytest.skip("symlinks are not available")
+    assert tb.call(sb, "search", {"pattern": "secret"}).output == "(no matches)"
 
 
 def test_read_file_and_range(sb, tb):

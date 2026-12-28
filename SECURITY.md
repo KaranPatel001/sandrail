@@ -16,7 +16,7 @@ privately:
 
 - a command run with `--sandbox docker` that reaches the host, the network or files outside its
   container;
-- an agent tool (`list_files`, `read_file`, `edit_file`, `write_file`) that reads or writes outside
+- an agent tool (`list_files`, `search`, `read_file`, `edit_file`, `write_file`) that reads or writes outside
   the task workspace;
 - an environment variable outside the allowlist in `sandrail/sandbox.py`, such as
   `ANTHROPIC_API_KEY`, that reaches a command the agent runs.

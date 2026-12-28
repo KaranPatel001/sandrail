@@ -7,6 +7,7 @@ raise for bad model input, because the model needs the error text to recover.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
@@ -15,6 +16,7 @@ from .sandbox import IGNORED_DIRS, Sandbox
 
 MAX_LIST_ENTRIES = 500
 MAX_READ_BYTES = 200_000
+MAX_SEARCH_MATCHES = 500
 
 
 class PathEscapeError(ValueError):
@@ -111,6 +113,37 @@ def list_files(sb: Sandbox, args: dict[str, Any]) -> ToolResult:
     return ToolResult("\n".join(entries) if entries else "(empty directory)")
 
 
+def search(sb: Sandbox, args: dict[str, Any]) -> ToolResult:
+    try:
+        pattern = re.compile(args["pattern"])
+    except (re.error, OverflowError, RecursionError) as exc:
+        return ToolResult(f"invalid regular expression: {exc}", is_error=True)
+    base = resolve_in_workspace(sb.workspace, args.get("path", "."))
+    if not base.exists():
+        return ToolResult(f"no such file or directory: {args.get('path', '.')}", is_error=True)
+    root = sb.workspace.resolve()
+    matches: list[str] = []
+    for p in [base] if base.is_file() else sorted(base.rglob("*")):
+        rel_parts = p.relative_to(base).parts
+        if any(part in IGNORED_DIRS for part in rel_parts) or p.suffix == ".pyc":
+            continue
+        # A symlink inside the workspace can point to a file outside it.
+        if not p.is_file() or not p.resolve().is_relative_to(root):
+            continue
+        data = p.read_bytes()
+        if b"\0" in data:  # binary file
+            continue
+        # Split lines as read_file does, so the line numbers agree.
+        for number, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), start=1):
+            if not pattern.search(line):
+                continue
+            if len(matches) >= MAX_SEARCH_MATCHES:
+                matches.append(f"... (truncated at {MAX_SEARCH_MATCHES} matches)")
+                return ToolResult("\n".join(matches))
+            matches.append(f"{_rel(sb.workspace, p)}:{number}: {line}")
+    return ToolResult("\n".join(matches) if matches else "(no matches)")
+
+
 def read_file(sb: Sandbox, args: dict[str, Any]) -> ToolResult:
     target = resolve_in_workspace(sb.workspace, args["path"])
     if not target.is_file():
@@ -171,6 +204,19 @@ def default_tools(command_timeout: float = 60.0, max_command_timeout: float = 30
             "List files under a directory of the repository (recursive). Paths are relative to the repo root.",
             _schema({"path": {"type": "string", "description": "Directory relative to the repo root. Defaults to '.'."}}, []),
             list_files,
+        ),
+        Tool(
+            "search",
+            "Search file contents line by line with a Python regular expression. Returns matching lines as "
+            "`path:line: text`.",
+            _schema(
+                {
+                    "pattern": {"type": "string", "description": "Regular expression to look for."},
+                    "path": {"type": "string", "description": "File or directory relative to the repo root. Defaults to '.'."},
+                },
+                ["pattern"],
+            ),
+            search,
         ),
         Tool(
             "read_file",

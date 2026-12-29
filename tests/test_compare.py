@@ -89,3 +89,44 @@ def test_same_model_labels_are_disambiguated(tmp_path):
     run_benchmark(STARTER, "scripted:reference", out_dir=tmp_path / "r2", only=only)
     text = compare_dirs([tmp_path / "r1", tmp_path / "r2"])
     assert "scripted:reference (r2)" in text
+
+
+def test_compare_audited_rate(tmp_path):
+    from sandrail.audit import AuditRecord
+
+    dirs = [tmp_path / name for name in ("audited", "missing", "excluded")]
+    verdicts = ("pass", "fail", "suspected_false_pass", "suspected_false_negative",
+                "flaky", "infra", "unauditable")
+    for path in dirs:
+        path.mkdir()
+        runs = [record("t1", i, True) for i in range(1, len(verdicts) + 1)]
+        (path / "results.jsonl").write_text(
+            "".join(r.to_json() + "\n" for r in runs), encoding="utf-8")
+
+    def write_audit(path, verdicts):
+        entries = [AuditRecord("t1", i, "m", True, verdict, "high", [], False)
+                   for i, verdict in enumerate(verdicts, 1)]
+        (path / "audit.jsonl").write_text(
+            "".join(a.to_json() + "\n" for a in entries), encoding="utf-8")
+
+    write_audit(dirs[0], verdicts)
+    write_audit(dirs[2], ["flaky", "infra", "unauditable"])
+    assert load_result_set(dirs[0]).audit_rate == (1, 4)
+    assert load_result_set(dirs[0] / "results.jsonl").audit_rate == (1, 4)
+    assert load_result_set(dirs[1]).audit_rate is None
+    assert load_result_set(dirs[2]).audit_rate == (0, 0)
+    text = compare_dirs(dirs, labels=["A", "B", "C"])
+    rows = {line.split("|")[1].strip(): line for line in text.splitlines()
+            if line.startswith(("| A |", "| B |", "| C |")) and "pts" not in line}
+    lo, hi = wilson_interval(1, 4)
+    assert rows["A"].endswith(f"| 1/4 = 25.0% ({lo:.1%} to {hi:.1%}) |")
+    assert rows["B"].endswith("| n/a |")
+    assert rows["C"].endswith("| n/a (0 runs) |")
+    assert "7/7 = 100.0%" in rows["A"]
+
+
+def test_compare_malformed_audit(tmp_path):
+    (tmp_path / "results.jsonl").write_text(record("t1", 1, True).to_json(), encoding="utf-8")
+    (tmp_path / "audit.jsonl").write_text('{"verdict": "pass"}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid audit record.*line 1"):
+        load_result_set(tmp_path)

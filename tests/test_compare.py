@@ -1,7 +1,9 @@
+import json
 import math
 
 import pytest
 
+from sandrail.audit import AuditRecord
 from sandrail.cli import main
 from sandrail.compare import compare_dirs, load_result_set, render_comparison
 from sandrail.runner import RunRecord, run_benchmark
@@ -92,8 +94,6 @@ def test_same_model_labels_are_disambiguated(tmp_path):
 
 
 def test_compare_audited_rate(tmp_path):
-    from sandrail.audit import AuditRecord
-
     dirs = [tmp_path / name for name in ("audited", "missing", "excluded")]
     verdicts = ("pass", "fail", "suspected_false_pass", "suspected_false_negative",
                 "flaky", "infra", "unauditable")
@@ -125,8 +125,17 @@ def test_compare_audited_rate(tmp_path):
     assert "7/7 = 100.0%" in rows["A"]
 
 
-def test_compare_malformed_audit(tmp_path):
+def test_compare_ignores_unknown_audit_fields(tmp_path):
+    entry = AuditRecord("t1", 1, "m", True, "pass", "high", [], False)
     (tmp_path / "results.jsonl").write_text(record("t1", 1, True).to_json(), encoding="utf-8")
-    (tmp_path / "audit.jsonl").write_text('{"verdict": "pass"}\n', encoding="utf-8")
+    (tmp_path / "audit.jsonl").write_text(
+        json.dumps({**json.loads(entry.to_json()), "from_a_later_version": 1}) + "\n", encoding="utf-8")
+    assert load_result_set(tmp_path).audit_rate == (1, 1)
+
+
+@pytest.mark.parametrize("line", ['{"verdict": "pass"}', '{"task_id":', "[1]"])
+def test_compare_malformed_audit(tmp_path, line):
+    (tmp_path / "results.jsonl").write_text(record("t1", 1, True).to_json(), encoding="utf-8")
+    (tmp_path / "audit.jsonl").write_text(line + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="invalid audit record.*line 1"):
         load_result_set(tmp_path)

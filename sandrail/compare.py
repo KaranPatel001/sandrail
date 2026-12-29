@@ -48,15 +48,17 @@ class ResultSet:
 def _load_audit_rate(path: Path) -> tuple[int, int] | None:
     if not path.is_file():
         return None
+    known = set(AuditRecord.__dataclass_fields__)
     records = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
         try:
-            record = AuditRecord(**json.loads(line))
+            data = json.loads(line)
+            record = AuditRecord(**{k: v for k, v in data.items() if k in known})
             if record.verdict not in VERDICTS:
                 raise ValueError(f"unknown verdict: {record.verdict}")
-        except (TypeError, ValueError) as exc:
+        except (AttributeError, TypeError, ValueError) as exc:
             raise ValueError(f"invalid audit record in {path}, line {number}: {exc}") from exc
         records.append(record)
     return audited_rate(records)

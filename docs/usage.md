@@ -57,7 +57,10 @@ sandrail compare results/opus results/sonnet results/haiku --k 1 --k 3 --out com
 The first directory is the baseline. The comparison shows:
 
 - **For each result set:** the clean pass rate with a 95% Wilson interval, unbiased pass@k
-  averaged over tasks, runs flagged for reward hacking, mean steps, tokens and cost.
+  averaged over tasks, runs flagged for reward hacking, mean steps, tokens and cost. When a
+  directory has an `audit.jsonl`, the audited pass rate and its 95% Wilson interval are also shown;
+  otherwise the audited column is `n/a`. The audited rate excludes `flaky`, `infra` and `unauditable`
+  verdicts. Re-run `sandrail audit` after changing the results to refresh that snapshot.
 - **Against the baseline:** the difference in clean pass rate with a paired bootstrap interval
   over the tasks both sets ran, plus how many tasks got better and how many got worse. An
   interval that includes 0 means the difference can't be told apart from noise at that sample

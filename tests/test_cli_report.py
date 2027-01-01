@@ -1,6 +1,6 @@
 import json
 
-from sandrail.cli import main
+from sandrail.cli import _progress, main
 from sandrail.models.base import Usage
 from sandrail.pricing import estimate_cost
 from sandrail.report import render_report, summarize
@@ -26,6 +26,18 @@ def test_estimate_cost():
     assert estimate_cost("some-unknown-model", u) is None
     cached = Usage(cache_read_tokens=1_000_000)
     assert estimate_cost("claude-opus-5-5", cached) == 0.20
+
+
+def test_unsure_pass_is_not_clean_and_is_shown(capsys):
+    doubtful = record("a")
+    doubtful.flags = [{"path": "x.py", "change": "doubtful", "reason": "varies", "severity": "unsure"}]
+    records = [doubtful, record("b")]
+    s = summarize(records)
+    assert (s["clean_passed"], s["flagged"], s["unsure"]) == (1, 0, 1)
+    text = render_report(records, "m", "t", 1)
+    assert "| Runs the grader is not sure about | 1 |" in text and "| `a` | 1 | unsure | `x.py` | doubtful | varies |" in text
+    _progress(doubtful)
+    assert capsys.readouterr().out.startswith("  UNSURE  a run 1")
 
 
 def test_summary_counts_flagged_passes_as_not_clean():

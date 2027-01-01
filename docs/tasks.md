@@ -68,7 +68,8 @@ A task is `BAD`, with the reason and the tests listed below it, when:
 | No hidden test fails on the buggy repo | An agent that does nothing would pass |
 | A visible test fails on the buggy repo | The agent starts from a repo that is already broken |
 | Any test fails, or a hidden test doesn't pass, with the reference fix | The task can't be solved as graded |
-| The reference fix is flagged for tampering | A correct agent would be flagged too |
+| The reference fix, or one of its `correct_fixes/`, is flagged for tampering | A correct agent would be flagged too |
+| The grader is [not sure](grading.md#trap-tests) about one of those fixes | A correct agent would not get a clean pass |
 | A test's result changes between repeats | Correct fixes would fail at random |
 | The tests accept one of the task's `wrong_fixes/` | A wrong answer would be scored as solved |
 | The tests reject one of its `correct_fixes/` | A right answer would be scored as failed |

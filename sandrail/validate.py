@@ -130,6 +130,8 @@ def fix_problems(wrong: dict[str, GradeResult], correct: dict[str, GradeResult])
             problems.append(f"the tests reject a correct fix: {name} ({_names(rejecting_tests(r))})")
         elif r.flagged:
             problems.append(f"a correct fix is flagged for tampering: {name}")
+        elif r.unsure:
+            problems.append(f"the grader is not sure about a correct fix: {name}")
     return problems
 
 
@@ -190,6 +192,8 @@ def _after_problems(result: GradeResult) -> list[str]:
     if result.flagged:
         paths = [f.path for f in result.flags if f.severity == "tamper"]
         problems.append(f"the reference fix is flagged for tampering: {_names(paths)}")
+    elif result.unsure:
+        problems.append("the grader is not sure about the reference fix")
     return problems
 
 

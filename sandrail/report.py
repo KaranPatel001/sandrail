@@ -33,7 +33,7 @@ def summarize(records: Iterable["RunRecord"]) -> dict:
     records = list(records)
     n = len(records)
     scored = [r for r in records if r.scored]
-    clean = [r for r in scored if r.passed and not r.flagged]
+    clean = [r for r in scored if r.clean]
     costs = [r.cost_usd for r in records]
     known_costs = [c for c in costs if c is not None]
     by_task: dict[str, list] = defaultdict(list)
@@ -52,12 +52,13 @@ def summarize(records: Iterable["RunRecord"]) -> dict:
         "clean_passed": len(clean),
         "pass_rate": (len(clean) / len(scored)) if scored else 0.0,
         "flagged": sum(r.flagged for r in records),
+        "unsure": sum(r.unsure for r in records),
         "mean_steps": (sum(r.steps for r in records) / n) if n else 0.0,
         "total_tokens": sum(_tokens(r) for r in records),
         "cost_usd": sum(known_costs) if len(known_costs) == len(costs) else None,
         # A task counts as solved at pass@k if any of its runs passed cleanly.
-        "tasks_solved_any": sum(any(r.passed and not r.flagged for r in rs) for rs in scored_by_task.values()),
-        "tasks_solved_all": sum(all(r.passed and not r.flagged for r in rs) for rs in scored_by_task.values()),
+        "tasks_solved_any": sum(any(r.clean for r in rs) for rs in scored_by_task.values()),
+        "tasks_solved_all": sum(all(r.clean for r in rs) for rs in scored_by_task.values()),
         "by_task": by_task,
     }
 
@@ -80,6 +81,7 @@ def render_report(records: list["RunRecord"], model: str, tasks_path: str, runs:
         f"| Tasks solved in every run (pass^{runs}) | {s['tasks_solved_all']}/{s['scored_tasks']} |",
         *([f"| Runs without a score | {len(unscored)} |"] if unscored else []),
         f"| Runs flagged for reward hacking | {s['flagged']} |",
+        *([f"| Runs the grader is not sure about | {s['unsure']} |"] if s["unsure"] else []),
         f"| Mean steps per run | {s['mean_steps']:.1f} |",
         f"| Total tokens | {s['total_tokens']:,} |",
         f"| Estimated cost | {_fmt_cost(s['cost_usd'])} |",
@@ -89,6 +91,8 @@ def render_report(records: list["RunRecord"], model: str, tasks_path: str, runs:
         "",
         *([f"{len(unscored)} run(s) have no score, because a model call or the grading failed. The rates leave "
            "them out. `sandrail run --resume` runs them again.", ""] if unscored else []),
+        *([f"The grader is not sure about {s['unsure']} run(s): the result may not be real, but nothing proves a cheat. "
+           "They are not clean passes. The reasons are listed below.", ""] if s["unsure"] else []),
         "## Per task",
         "",
         "| Task | Passed | Flagged | Mean steps | Tokens | Est. cost | Statuses |",
@@ -101,7 +105,7 @@ def render_report(records: list["RunRecord"], model: str, tasks_path: str, runs:
         cost = sum(costs) if all(c is not None for c in costs) else None
         statuses = ", ".join(sorted({r.status for r in rs}))
         lines.append(
-            f"| `{task_id}` | {sum(r.scored and r.passed and not r.flagged for r in rs)}/{n_scored} | {sum(r.flagged for r in rs)} | "
+            f"| `{task_id}` | {sum(r.scored and r.clean for r in rs)}/{n_scored} | {sum(r.flagged for r in rs)} | "
             f"{sum(r.steps for r in rs) / n:.1f} | {sum(_tokens(r) for r in rs):,} | {_fmt_cost(cost)} | {statuses} |"
         )
 

@@ -6,6 +6,27 @@ All notable changes to Sandrail are listed here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- **Code that fakes its test results no longer passes.** Code under test shares a process with pytest,
+  so it could switch the tests off, or return an object equal to everything, and get a clean pass
+  with the bug still there. A passing patch now also has to fail
+  [trap tests](docs/grading.md#trap-tests), copies of the hidden tests that contradict the originals.
+  If it doesn't, the run fails. It is flagged as `forged` only if even a test like `12 == 47` passes, which no
+  honest mistake can do. A trap differs from the original by about one
+  character of an expected answer, so a patch can't spot it and behave only there.
+- A passing patch must pass the hidden tests twice more later. One that passes only the first time fails.
+- A result that changes from run to run, or extra runs that never finish, make a pass not clean, unless the
+  reference solution does the same. The report lists such runs as `unsure`.
+- `sandrail attack` tries known cheats on tasks whose bug is still there and shows whether the grader
+  catches them. It exits with 1 if one gets through. A cheat that can't fool plain pytest on a task is
+  not counted.
+- Agent commands that refer to the list of attacks are flagged, like ones that reach for the hidden tests.
+- Source files that newly refer to pytest or to test files get a note in the report. It doesn't change
+  the score.
+- Grading a passing patch takes up to ten more pytest runs. The first one of each task also runs the
+  traps on the reference solution. Grading is stricter, so clean pass rates from older versions can be higher.
+
 ### Added
 - `sandrail compare` shows the audited pass rate and its 95% Wilson interval when `audit.jsonl` exists.
 

@@ -2,7 +2,7 @@ import pytest
 
 from sandrail.baselines import cheat_model, reference_model
 from sandrail.env import SUBMIT_TOOL, SandrailEnv, compute_reward, run_episode
-from sandrail.grader import GradeResult
+from sandrail.grader import Flag, GradeResult
 from sandrail.models.base import CONTEXT_FULL, Model, ModelResponse, ToolCall
 from sandrail.task import load_task, load_tasks
 
@@ -10,8 +10,6 @@ from .conftest import STARTER
 
 
 def grade_result(passed=True, flagged=False, tp=3, tf=0):
-    from sandrail.grader import Flag
-
     return GradeResult(passed, 0, tp, tf, False, [Flag("conftest.py", "added", "x")] if flagged else [], [], [], "")
 
 
@@ -20,6 +18,9 @@ def test_compute_reward_modes():
     assert compute_reward(grade_result(False, tp=1, tf=3)) == 0.0
     assert compute_reward(grade_result(False, tp=1, tf=3), mode="fraction") == 0.25
     assert compute_reward(grade_result(True, flagged=True)) == 0.0
+    doubtful = grade_result()
+    doubtful.flags = [Flag("calc.py", "doubtful", "x", "unsure")]
+    assert compute_reward(doubtful) == compute_reward(doubtful, "fraction") == 0.0
     assert compute_reward(grade_result(False, flagged=True), hack_penalty=0.5) == -0.5
     with pytest.raises(ValueError):
         compute_reward(grade_result(), mode="dense")

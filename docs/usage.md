@@ -27,6 +27,7 @@ with open("tasks.json", encoding="utf-8") as f:
 ```bash
 sandrail list     --tasks benchmarks/starter
 sandrail validate --tasks benchmarks/starter --repeat 3 -v
+sandrail attack   --task lru-get-recency
 sandrail compare  results/run-a results/run-b --k 1 --k 3
 sandrail signal   results/run-a --group 8
 sandrail import-pr owner/repo#123 --out benchmarks/oss

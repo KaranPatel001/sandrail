@@ -7,10 +7,12 @@ compared against it on the tasks both have run.
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+from .audit import AuditRecord, VERDICTS, audited_rate
 from .runner import RunRecord, load_records
 from .stats import mean, paired_bootstrap_ci, pass_at_k, wilson_interval
 
@@ -25,6 +27,7 @@ class ResultSet:
     path: Path
     records: list[RunRecord]  # runs with a score only
     left_out: int = 0
+    audit_rate: tuple[int, int] | None = None
 
     @property
     def by_task(self) -> dict[str, list[RunRecord]]:
@@ -42,6 +45,25 @@ class ResultSet:
         return min(counts) if counts else 0
 
 
+def _load_audit_rate(path: Path) -> tuple[int, int] | None:
+    if not path.is_file():
+        return None
+    known = set(AuditRecord.__dataclass_fields__)
+    records = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            data = json.loads(line)
+            record = AuditRecord(**{k: v for k, v in data.items() if k in known})
+            if record.verdict not in VERDICTS:
+                raise ValueError(f"unknown verdict: {record.verdict}")
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise ValueError(f"invalid audit record in {path}, line {number}: {exc}") from exc
+        records.append(record)
+    return audited_rate(records)
+
+
 def load_result_set(path: Path | str, label: str | None = None) -> ResultSet:
     path = Path(path)
     results = path / "results.jsonl" if path.is_dir() else path
@@ -56,7 +78,9 @@ def load_result_set(path: Path | str, label: str | None = None) -> ResultSet:
     if label is None:
         models = sorted({r.model for r in records})
         label = models[0] if len(models) == 1 else path.name
-    return ResultSet(label=label, path=path, records=scored, left_out=len(records) - len(scored))
+    rate = _load_audit_rate(results.with_name("audit.jsonl")) if results.name == "results.jsonl" else None
+    return ResultSet(label=label, path=path, records=scored,
+                     left_out=len(records) - len(scored), audit_rate=rate)
 
 
 def _labels_unique(sets: list[ResultSet]) -> None:
@@ -71,6 +95,16 @@ def _labels_unique(sets: list[ResultSet]) -> None:
 
 def _pct(x: float) -> str:
     return f"{x:.1%}"
+
+
+def _audited_cell(rate: tuple[int, int] | None) -> str:
+    if rate is None:
+        return "n/a"
+    passed, total = rate
+    if total == 0:
+        return "n/a (0 runs)"
+    lo, hi = wilson_interval(passed, total)
+    return f"{passed}/{total} = {_pct(passed / total)} ({_pct(lo)} to {_pct(hi)})"
 
 
 def _pass_at_k_mean(rs: ResultSet, k: int) -> float | None:
@@ -92,8 +126,8 @@ def render_comparison(sets: list[ResultSet], ks: tuple[int, ...] = (1,), iterati
     # Overall table.
     k_headers = " | ".join(f"pass@{k}" for k in ks)
     lines += [
-        f"| Result set | Tasks | Runs | Clean pass rate (95% CI) | {k_headers} | Flagged | Mean steps | Tokens | Est. cost |",
-        "|---|---|---|---|" + "---|" * len(ks) + "---|---|---|---|",
+        f"| Result set | Tasks | Runs | Clean pass rate (95% CI) | {k_headers} | Flagged | Mean steps | Tokens | Est. cost | Audited pass rate (95% CI) |",
+        "|---|---|---|---|" + "---|" * len(ks) + "---|---|---|---|---|",
     ]
     for s in sets:
         n = len(s.records)
@@ -109,12 +143,14 @@ def render_comparison(sets: list[ResultSet], ks: tuple[int, ...] = (1,), iterati
         lines.append(
             f"| {s.label} | {len(s.by_task)} | {n} | {c}/{n} = {_pct(c / n)} ({_pct(lo)} to {_pct(hi)}) | "
             f"{' | '.join(ks_cells)} | {sum(r.flagged for r in s.records)} | "
-            f"{mean([r.steps for r in s.records]):.1f} | {tokens:,} | {cost} |"
+            f"{mean([r.steps for r in s.records]):.1f} | {tokens:,} | {cost} | {_audited_cell(s.audit_rate)} |"
         )
     lines += [
         "",
         "Clean pass = hidden tests pass and nothing was flagged. The interval is a Wilson score interval over runs. "
         "pass@k is the unbiased estimator, averaged over tasks (n/a when a task has fewer than k runs).",
+        "Audited pass rate uses the saved audit verdicts, excluding flaky, infra and unauditable runs. "
+        "Re-run the audit after changing the results.",
     ]
     for s in sets:
         if s.left_out:

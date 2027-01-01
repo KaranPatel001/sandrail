@@ -83,7 +83,9 @@ env.close()
 ## Status
 
 Sandrail is alpha software. The 12 starter tasks are small and only check that the harness works;
-they are too easy to rank strong models. Next is a set of 30 real open-source bug fixes.
+they are too easy to rank strong models. A set of real open-source bug fixes has
+[started with 8](https://github.com/KaranPatel001/sandrail/blob/main/docs/tasks.md#real-bugs-from-open-source-projects);
+the goal is 30.
 
 ## Contributing
 

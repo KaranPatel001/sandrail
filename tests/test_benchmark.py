@@ -4,13 +4,14 @@ import json
 import runpy
 
 import pytest
+import yaml
 
 from sandrail.grader import grade
 from sandrail.runner import model_factory, run_benchmark
 from sandrail.sandbox import LocalSandbox
 from sandrail.task import load_tasks
 
-from .conftest import STARTER
+from .conftest import OSS, STARTER
 
 TASKS = load_tasks(STARTER)
 SLUG = STARTER / "slugify-separators"
@@ -38,6 +39,21 @@ def test_starter_has_twelve_tasks():
         assert t.solution_files(), t.id
         # Hidden tests must never be visible in the agent's repo.
         assert not set(t.hidden_test_files()) & set(t.files_under(t.repo_dir)), t.id
+
+
+@pytest.mark.parametrize("task", load_tasks(OSS), ids=lambda t: t.id)
+def test_real_world_task_is_complete(task):
+    """CI grades them with `sandrail validate`. This checks what that can't see."""
+    source = yaml.safe_load((task.root / "task.yaml").read_text(encoding="utf-8"))["source"]
+    assert source["repository"].startswith("https://github.com/")
+    assert len(source["base_commit"]) == len(source["merge_commit"]) == 40
+    terms = {"MIT": "Permission is hereby granted, free of charge", "BSD-3-Clause": "Redistribution and use in source and"}
+    assert terms[source["license"]] in next(task.repo_dir.glob("LICENSE*")).read_text(encoding="utf-8")
+    assert len(task.wrong_fixes()) >= 2 and task.correct_fixes()
+    assert not set(task.hidden_test_files()) & set(task.files_under(task.repo_dir))
+    # The report must not give away where the bug is or which tests check it.
+    for rel in [*task.solution_files(), *task.hidden_test_files()]:
+        assert rel not in task.instruction
 
 
 @pytest.mark.parametrize("task", TASKS, ids=lambda t: t.id)

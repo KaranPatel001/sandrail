@@ -4,6 +4,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 STARTER = ROOT / "benchmarks" / "starter"
+OSS = ROOT / "benchmarks" / "oss"
 
 
 @pytest.fixture

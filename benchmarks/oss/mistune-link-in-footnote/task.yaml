@@ -1,0 +1,40 @@
+id: mistune-link-in-footnote
+title: Links defined inside a footnote don't work
+difficulty: medium
+tags:
+- markdown
+- real-world
+instruction: |
+  With the `footnotes` plugin, a link whose address is given inside the same footnote is not turned into
+  a link:
+
+  ```python
+  import mistune
+
+  text = """Text[^one].
+
+  [^one]: See [link][ref].
+
+      [ref]: /url
+
+      Final paragraph.
+  """
+  print(mistune.create_markdown(plugins=["footnotes"])(text))
+  ```
+
+  The footnote shows `See [link][ref].` as plain text. The line `[ref]: /url` is gone, so the address is
+  lost. If that line is the last one of the footnote, it shows up as text instead.
+
+  Expected: `See <a href="/url">link</a>.` in both cases, and the `[ref]: /url` line itself is not shown.
+  If the document outside the footnote already defines `[ref]`, that definition is the one to use, as it
+  is everywhere else when a label is defined twice. A label that isn't defined anywhere stays as plain
+  text.
+source:
+  repository: https://github.com/lepture/mistune
+  pr: https://github.com/lepture/mistune/pull/509
+  base_commit: 903ccd9462859c0d3ed2e0d178feb9972e05a191
+  merge_commit: 29cbae09b9cee3a724bc763f9d82c8c9648756cd
+  fixed: '2026-10-19'
+  license: BSD-3-Clause
+  changes: Left out docs, benchmarks, CI and tool files, and the visible tests that measure time, because
+    they can fail on a slow computer. Added hidden_tests/tests/test_footnote_links.py.

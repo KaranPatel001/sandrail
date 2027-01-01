@@ -1,0 +1,38 @@
+id: click-progress-bar-stops-early
+title: The progress bar stops before the end
+difficulty: easy
+tags:
+- cli
+- real-world
+instruction: |
+  With `update_min_steps`, a progress bar can finish without ever showing its last steps:
+
+  ```python
+  import click
+
+  with click.progressbar(range(20), show_pos=True, update_min_steps=7) as bar:
+      for item in bar:
+          ...
+  ```
+
+  In a terminal, the bar ends on `14/20`, although all 20 items are done, and `bar.pos` is 14. It
+  happens whenever the length is not a multiple of `update_min_steps`, both when looping over the bar
+  and when calling `bar.update()` by hand.
+
+  When the `with` block ends, the bar should show the number of steps that were really done, and
+  `bar.pos` should have that number too. For the example that is `20/20`. If the work stops early, for
+  example after 10 of the 20 steps, the bar should end on `10/20` and not count as finished. While the
+  bar is running, it should still only be redrawn every `update_min_steps` steps.
+source:
+  repository: https://github.com/pallets/click
+  pr: https://github.com/pallets/click/pull/3769
+  issue: https://github.com/pallets/click/issues/3571
+  base_commit: 8b44edfff7d9a6c895fa804148c16b3a0bc9efb5
+  merge_commit: 150d1071d69c5cdad7de78590013ffe56cf9e3bb
+  fixed: '2026-08-15'
+  license: BSD-3-Clause
+  changes: Left out docs, examples, CI and tool files, and the tests that need click to be installed or run
+    thousands of times (test_deprecations.py, test_stream_lifecycle.py, test_imports.py and one in
+    test_types.py), and test_echo_via_pager.py, which needs the program less. Kept only the progress
+    bar tests of the hidden test_termui.py, since others are skipped on Linux or Windows. Added src
+    to pytest's pythonpath. Added hidden_tests/tests/test_progress_position.py.

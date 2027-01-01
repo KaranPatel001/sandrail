@@ -1,0 +1,33 @@
+id: tomlkit-key-after-dotted-key
+title: Adding a key to a TOML document can break the line before it
+difficulty: medium
+tags:
+- parsing
+- real-world
+instruction: |
+  When a TOML document does not end with a newline, a new key can end up on the same line as the
+  last one. It happens when the last key is a dotted key with three or more parts:
+
+  ```python
+  import tomlkit
+
+  doc = tomlkit.parse("a.b.c = 1")
+  doc["z"] = 2
+  print(doc.as_string())   # a.b.c = 1z = 2
+  ```
+
+  The result is not valid TOML. If the last line has a comment, it is worse: the new key becomes part
+  of the comment, and is silently lost when the document is read again.
+
+  The new key should start on its own line, however many parts the dotted key has, and also when both
+  keys are inside a table such as `[x]`. The existing text should stay as it is: the output of the
+  example should be `a.b.c = 1`, a newline, `z = 2` and a newline. A document that does end with a
+  newline already works and should not change.
+source:
+  repository: https://github.com/python-poetry/tomlkit
+  pr: https://github.com/python-poetry/tomlkit/pull/759
+  base_commit: 38ef24895ffc04b7c51bbd14c663ac2c42f4b885
+  merge_commit: a1d1c7e4aa09ee1b911ed26c5284362d31af58b6
+  fixed: '2026-12-26'
+  license: MIT
+  changes: Left out docs, CI and tool files, and tests/test_toml_tests.py, which needs a git submodule.

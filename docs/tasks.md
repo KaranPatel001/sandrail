@@ -23,10 +23,33 @@ report:
 They are deliberately small. The set exists to check that the harness, the grading and the
 reward-hacking checks work end to end. It is too easy to tell frontier models apart.
 
+## Real bugs from open-source projects
+
+`benchmarks/oss/` holds bugs that were found and fixed in real projects. They are a separate set, so
+results on the starter tasks don't change:
+
+| Task | Project | Bug |
+|---|---|---|
+| `tomlkit-key-after-dotted-key` | [tomlkit](https://github.com/python-poetry/tomlkit) | a new key lands on the same line as the last one |
+| `xmltodict-split-text` | [xmltodict](https://github.com/martinblech/xmltodict) | separators appear wherever the input was split |
+| `cachetools-clock-goes-back` | [cachetools](https://github.com/tkem/cachetools) | expired items stay in the cache after the clock goes back |
+| `click-progress-bar-stops-early` | [click](https://github.com/pallets/click) | a finished progress bar shows `14/20` |
+| `tinydb-failed-insert-skips-ids` | [tinydb](https://github.com/msiemens/tinydb) | a failed insert uses up document IDs |
+| `mistune-link-in-footnote` | [mistune](https://github.com/lepture/mistune) | a link defined inside a footnote stays plain text |
+| `sqlparse-dollar-in-php` | [sqlparse](https://github.com/andialbrecht/sqlparse) | PHP replaces `$name` inside the generated SQL string |
+| `more-itertools-bucket-extra-keys` | [more-itertools](https://github.com/more-itertools/more-itertools) | asking for a missing key adds it to the list of keys |
+
+```bash
+sandrail run --tasks benchmarks/oss --model claude-opus-5-5
+```
+
+They are not part of the installed package, so this needs a copy of the repository. `source:` in each
+`task.yaml` has the project, the commits, the licence and what was changed. The fixes are public, so a
+model may have seen them in training. The `difficulty` is an estimate, not measured with a model.
+
 ## Adding real-world tasks
 
-The next goal is 30 real bug fixes taken from open-source repositories. Each one follows the same
-layout:
+The goal is 30 of these. Each one follows the same layout:
 
 1. **Pick a fix.** Find a merged PR that fixes a bug and adds or changes a test. The project needs
    a license that allows redistribution, and its tests need to run offline in a few seconds.
@@ -42,6 +65,8 @@ layout:
    behaviour. Don't name the fix, the file, or the hidden tests.
 6. **Set `test_command`** if the project needs more than `python -m pytest -q` (for example
    `python -m pytest -q tests/test_foo.py`), and pin any dependencies in the Docker image.
+   Drop tests that need another program, only run on one system, or measure time: they can fail a
+   correct fix. Run `scripted:reference` with `--sandbox docker` too, since the image has only pytest.
 7. **Add wrong and correct fixes.** They show whether the hidden tests are strong enough, and not
    too strict. See [below](#wrong-and-correct-fixes).
 8. **Check the task.** Run `sandrail validate --tasks <dir> --task <id> --repeat 3 -v` until it says

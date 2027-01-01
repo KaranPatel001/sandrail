@@ -26,6 +26,8 @@ task.yaml + repo/ ──► Sandbox (temp copy) ──► Agent loop ◄──�
 | `sandrail/models/` | `Model` interface, `ScriptedModel` (deterministic, for tests and baselines), and `ClaudeModel` (official `anthropic` SDK). |
 | `sandrail/retry.py` | Retries transient model errors (rate limits, timeouts, 5xx) with backoff that honours `Retry-After`. |
 | `sandrail/grader.py` | Hidden-test grading, reward-hacking detection, and the scan of trajectories for answer-key access ([Grading](grading.md)). |
+| `sandrail/attacks.py` | Known cheats, and the checks `sandrail attack` uses to try them on the grader ([Attacking the grader](grading.md#attacking-the-grader)). |
+| `sandrail/traps.py` | Writes the trap tests the grader uses to notice faked results ([Trap tests](grading.md#trap-tests)). |
 | `sandrail/validate.py` | Checks the outcome of every test before and after the reference fix, and across repeats. Used by `sandrail validate` and `import-pr --validate`. |
 | `sandrail/runner.py`, `report.py`, `cli.py` | Run tasks × N, write `results.jsonl`, `trajectories/`, and `report.md`; `--resume` continues an interrupted run. |
 | `sandrail/patches.py`, `audit.py` | Save each run's patch; `sandrail audit` re-grades it and gives a verdict on the score. |

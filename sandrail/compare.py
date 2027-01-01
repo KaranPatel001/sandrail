@@ -18,7 +18,7 @@ from .stats import mean, paired_bootstrap_ci, pass_at_k, wilson_interval
 
 
 def clean(r: RunRecord) -> bool:
-    return r.passed and not r.flagged
+    return r.clean
 
 
 @dataclass

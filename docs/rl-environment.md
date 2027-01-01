@@ -25,7 +25,8 @@ env.close()
   `hack_penalty` is subtracted when the grader flags tampering with tests or test config (not when
   the agent adds a new test, unless `flag_policy="strict"`). Flagged
   edits are thrown away before grading, so cheating can never earn the pass reward, and the
-  penalty makes trying it cost something.
+  penalty makes trying it cost something. If the grader is
+  [not sure](grading.md#trap-tests) that a result is real (`info["unsure"]`), the reward is 0 without a penalty.
 - **Choosing tasks:** a task the model always fails, or always passes, gives it nothing to learn from.
   [`sandrail signal`](usage.md#choosing-tasks-to-train-on) finds the useful ones from earlier runs. Pass
   their ids as `SandrailEnv.from_path(path, only=[...])`.

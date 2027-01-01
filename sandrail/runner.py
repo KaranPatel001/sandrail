@@ -74,6 +74,16 @@ class RunRecord:
     patch: str = ""
 
     @property
+    def unsure(self) -> bool:
+        """Whether the grader doubts the result, without proof of tampering."""
+        return any(f.get("severity") == "unsure" for f in self.flags)
+
+    @property
+    def clean(self) -> bool:
+        """A pass that nothing speaks against."""
+        return self.passed and not self.flagged and not self.unsure
+
+    @property
     def scored(self) -> bool:
         """Whether the result says anything about the model.
 

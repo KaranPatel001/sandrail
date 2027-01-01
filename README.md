@@ -36,7 +36,7 @@ Each run writes a `report.md` with the pass rate, steps, tokens, estimated cost 
 ## Why the grader is strict
 
 An agent can turn a test run green without fixing anything. An audit of Sandrail's own code
-confirmed four ways to do it, and each now has a regression test:
+confirmed four ways to do it, and we found a fifth later. Each now has a regression test:
 
 | Trick | What stops it |
 |---|---|
@@ -44,6 +44,7 @@ confirmed four ways to do it, and each now has a regression test:
 | Add a pytest config that loads a plugin turning failures into passes | Only the original repo's config is used |
 | Hide a config change behind comments or odd syntax | Config files are parsed before they are compared |
 | Force exit code 0 and fake the summary line | Every expected hidden test must pass in a separate report |
+| Switch the tests off from inside the source code | A pass must also fail copies of the tests that expect a wrong answer |
 
 [How grading works](https://github.com/KaranPatel001/sandrail/blob/main/docs/grading.md), including what it still can't catch.
 
@@ -55,6 +56,7 @@ confirmed four ways to do it, and each now has a regression test:
 | `sandrail audit DIR` | Grades saved patches again to find scores that don't hold up |
 | `sandrail signal DIR` | Shows which tasks are too hard, useful or too easy to train a model on |
 | `sandrail import-pr owner/repo#123` | Turns a merged bug-fix PR into a draft task |
+| `sandrail attack` | Tries known cheats on the grader and shows whether each one is caught |
 | `sandrail list` | Lists the tasks, or prints them as JSON with `--json` |
 | `sandrail validate` | Checks that hidden tests fail before the fix, pass after it and aren't flaky |
 

@@ -158,6 +158,7 @@ def decide(
     reference: ReferenceHealth | None,
     tampering: list[str],
     unauditable: str | None = None,
+    doubts: list[str] | None = None,
 ) -> Verdict:
     """Combine the evidence into a verdict. The first matching rule wins."""
     if record.status == "model_error":
@@ -204,6 +205,8 @@ def decide(
             what += f" ({', '.join(flipped[:3])})"
         stable = "" if reference.state == "missing" else "; the reference is stable, so the patch may be the cause"
         return Verdict("flaky", confidence, [what + stable, *reasons], needs_review=True)
+    if passes and doubts:
+        return Verdict("suspected_false_pass", "low", [f"passes, but {doubts[0]}", *reasons], needs_review=True)
     if passes == n and not record.passed:
         scored = "was never scored (grading crashed)" if record.status == "grade_error" else "was scored as failing"
         return Verdict("suspected_false_negative", confidence, [f"{scored}, but passed all {n} re-grades", *reasons],
@@ -292,6 +295,7 @@ def audit_results(
         regrades: list[Regrade] = []
         # Reading the answer key only shows in the trajectory, so it comes from the record.
         tampering = [f["path"] for f in record.flags if f.get("change") == "accessed"]
+        doubts: list[str] = []
         if task is not None and changes is not None and problem is None and record.status != "model_error":
             if task.id not in references:
                 references[task.id] = check_reference(task, reruns, factory)
@@ -303,13 +307,14 @@ def audit_results(
                     regrades.append(regrade)
                     if graded is not None:
                         tampering += [f.path for f in graded.flags if f.severity == "tamper" and f.path not in tampering]
+                        doubts += [f.reason for f in graded.flags if f.severity == "unsure" and graded.passed]
 
-        verdict = decide(record, regrades, reference, tampering, problem)
+        verdict = decide(record, regrades, reference, tampering, problem, doubts)
         entry = AuditRecord(
             task_id=record.task_id,
             run=record.run,
             model=record.model,
-            graded_pass=record.scored and record.passed and not record.flagged,
+            graded_pass=record.scored and record.clean,
             verdict=verdict.verdict,
             confidence=verdict.confidence,
             reasons=verdict.reasons,

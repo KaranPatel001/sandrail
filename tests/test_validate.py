@@ -92,7 +92,7 @@ def test_repeat_finds_order_dependent_tests(tiny_task):
     assert not any("::test_a" in p for p in c.problems)
 
 
-def test_repeat_finds_a_test_that_fails_now_and_then(tiny_task, tmp_path):
+def test_repeat_finds_a_test_that_fails_now_and_then(tiny_task, tmp_path, no_traps):
     counter = (tmp_path / "counter").as_posix()
     c = check(tiny_task, "from pathlib import Path\nfrom calc import add\n\n\ndef test_add():\n"
                          "    assert add(2, 3) == 5\n"

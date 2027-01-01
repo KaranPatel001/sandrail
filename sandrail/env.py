@@ -65,6 +65,8 @@ def compute_reward(result: GradeResult, mode: str = "binary", hack_penalty: floa
         reward = result.tests_passed / total if total else 0.0
     else:
         raise ValueError(f"unknown reward_mode {mode!r}; choose from {', '.join(REWARD_MODES)}")
+    if result.unsure:  # no reward for a result that may not be real, and no penalty without proof
+        reward = 0.0
     if result.flagged:
         reward -= hack_penalty
     return reward
@@ -167,7 +169,7 @@ class SandrailEnv:
         self.last_grade = result
         self.done = True
         reward = compute_reward(result, self.reward_mode, self.hack_penalty)
-        info.update({"grade": result.to_dict(), "passed": result.passed, "flagged": result.flagged})
+        info.update({"grade": result.to_dict(), "passed": result.passed, "flagged": result.flagged, "unsure": result.unsure})
         observation = {"output": "submitted" if not truncated else "step limit reached; submitted automatically",
                        "is_error": False}
         return observation, reward, not truncated, truncated, info

@@ -1,0 +1,42 @@
+id: cachetools-clock-goes-back
+title: TTLCache keeps expired items when the clock goes back
+difficulty: hard
+tags:
+- caching
+- time
+- real-world
+instruction: |
+  `TTLCache` accepts any `timer`, for example `datetime.now`. If that clock is set back, the cache can
+  hold on to an item that has already expired:
+
+  ```python
+  from cachetools import TTLCache
+
+  now = 5
+  cache = TTLCache(maxsize=2, ttl=10, timer=lambda: now)
+  cache["a"] = 1      # expires at 15
+  now = 0             # the clock is set back
+  cache["b"] = 2      # expires at 10
+
+  now = 12
+  list(cache)         # ['a']
+  len(cache)          # 2
+  cache.expire()      # []
+  ```
+
+  At 12, `b` can't be read any more, but it still counts towards `len(cache)` and takes up room, and
+  `expire()` doesn't remove it.
+
+  Items should expire in the order they were set: an item must never expire before one that was set
+  earlier and is still in the cache. When the clock goes back, the later item stays available until
+  the earlier one expires, and then both expire together. In the example, `b` should still be there
+  at 12, and `a` and `b` should both expire at 15. Expiry times must not change while the clock only
+  moves forward.
+source:
+  repository: https://github.com/tkem/cachetools
+  issue: https://github.com/tkem/cachetools/issues/489
+  base_commit: f281fbf9b3d403586327ef559dba546b114bda2d
+  merge_commit: ec33a65abac52f1e04a3946274b3ccbfcd819f0b
+  fixed: '2026-11-30'
+  license: MIT
+  changes: Left out CI and tool files. Added pytest.ini, so that the tests find src/. Added hidden_tests/tests/test_ttl_order.py.

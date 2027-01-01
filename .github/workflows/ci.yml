@@ -22,6 +22,8 @@ jobs:
         run: python -m pytest -q
       - name: Validate starter tasks
         run: sandrail validate --tasks benchmarks/starter --repeat 3
+      - name: Validate real-world tasks
+        run: sandrail validate --tasks benchmarks/oss --repeat 3
       - name: Reference and cheating baselines
         run: |
           sandrail run --model scripted:reference --out results/reference

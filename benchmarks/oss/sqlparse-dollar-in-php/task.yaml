@@ -1,0 +1,35 @@
+id: sqlparse-dollar-in-php
+title: PHP output lets PHP replace parts of the SQL
+difficulty: easy
+tags:
+- sql
+- escaping
+- real-world
+instruction: |
+  `sqlparse.format(sql, output_format="php")` puts the SQL in a double-quoted PHP string. PHP replaces
+  variables inside such strings, so SQL that contains a dollar sign doesn't arrive as it was written:
+
+  ```python
+  import sqlparse
+
+  print(sqlparse.format("SELECT '$name'", output_format="php"))
+  # $sql = "SELECT '$name'";
+  ```
+
+  When PHP runs that line, `$name` is replaced by the value of a PHP variable. The same goes for
+  `${name}`, `{$row->name}` and PostgreSQL strings such as `$body$text$body$`, and also inside comments
+  and quoted names.
+
+  Every dollar sign that comes from the SQL should be written as `\$`, so the example gives
+  `$sql = "SELECT '\$name'";`. The string PHP ends up with must be exactly the original SQL, also when
+  the SQL already has a backslash before the dollar sign. The `$sql` variable that the output assigns to
+  keeps its plain dollar sign, and the Python output doesn't change.
+source:
+  repository: https://github.com/andialbrecht/sqlparse
+  pr: https://github.com/andialbrecht/sqlparse/pull/937
+  base_commit: 20caed831605ec341ed670302f6b0f17685f156d
+  merge_commit: 91149dffdf691945dc5e20d9c9623390d9b96ffb
+  fixed: '2026-11-01'
+  license: BSD-3-Clause
+  changes: Left out docs, examples, benchmarks, CI and tool files, and tests/test_dos_prevention.py, which
+    measures time. Left out two hidden tests that the project itself skips.

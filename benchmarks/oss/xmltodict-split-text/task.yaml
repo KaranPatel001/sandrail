@@ -1,0 +1,40 @@
+id: xmltodict-split-text
+title: cdata_separator shows up in the middle of ordinary text
+difficulty: medium
+tags:
+- parsing
+- streaming
+- real-world
+instruction: |
+  `xmltodict.parse(..., cdata_separator="|")` should put the separator between pieces of text that are
+  separated by a child element. When the XML comes from a file or a generator, separators also appear
+  in the middle of text that has nothing in it:
+
+  ```python
+  import xmltodict
+
+  xml = "<a>hello world</a>"
+  chunks = (xml[i:i + 3] for i in range(0, len(xml), 3))
+  xmltodict.parse(chunks, cdata_separator="|")
+  # {'a': 'hel|lo |wor|ld'}, expected {'a': 'hello world'}
+  ```
+
+  Where the separators appear depends on how the input happens to be split up. A long text in a file
+  is affected too, and so is text with entities or CDATA sections.
+
+  The result should depend only on the XML, not on how it is read:
+
+  - One separator goes between two pieces of text when there is at least one child element between
+    them, or a comment that is being processed (`process_comments=True`). So `<a>x<b/><c/>y</a>` gives
+    `x|y`.
+  - There is no separator anywhere else, including before the first piece of text and after the last.
+  - The same goes for items passed to `item_callback` when `item_depth` is used.
+  - Large inputs must still be read piece by piece, without keeping all of it in memory.
+source:
+  repository: https://github.com/martinblech/xmltodict
+  pr: https://github.com/martinblech/xmltodict/pull/449
+  base_commit: 88da246378bcc13169776d94bf567466b794585f
+  merge_commit: 42bcdd22d5150780cbfb9d02d1ecdf802141ee68
+  fixed: '2026-12-03'
+  license: MIT
+  changes: Left out CI and release files.

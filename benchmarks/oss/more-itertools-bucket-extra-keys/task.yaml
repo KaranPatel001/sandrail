@@ -1,0 +1,31 @@
+id: more-itertools-bucket-extra-keys
+title: bucket() lists keys that don't exist
+difficulty: medium
+tags:
+- iterators
+- real-world
+instruction: |
+  Asking a `bucket` for a key that no item has adds that key to the list of keys:
+
+  ```python
+  from more_itertools import bucket
+
+  buckets = bucket(["a1", "b1", "a2"], key=lambda x: x[0])
+  "z" in buckets       # False
+  sorted(buckets)      # ['a', 'b', 'z'], expected ['a', 'b']
+  ```
+
+  `list(buckets["z"])` has the same effect, and so does a key that the `validator` allows but no item has.
+
+  Looking something up should never add a key. Iterating over the bucket should give exactly the keys
+  that at least one item had, including keys whose items have all been taken out already, as it does now.
+source:
+  repository: https://github.com/more-itertools/more-itertools
+  pr: https://github.com/more-itertools/more-itertools/pull/1285
+  issue: https://github.com/more-itertools/more-itertools/issues/1284
+  base_commit: b2f3aff7633057d234ec9186c18a53f4df306d08
+  merge_commit: 3ea9b009b19db0e01a83d51cee43e9935c0d657f
+  fixed: '2026-09-17'
+  license: MIT
+  changes: Left out docs, CI and tool files, and the slow prime number tests. From the hidden test_more.py,
+    kept only the tests of bucket, without a check of a private attribute. Added hidden_tests/tests/test_bucket_keys.py.

@@ -1,0 +1,44 @@
+id: tinydb-failed-insert-skips-ids
+title: A failed insert makes TinyDB skip document IDs
+difficulty: medium
+tags:
+- database
+- real-world
+instruction: |
+  When an insert fails, nothing is stored, but the IDs it was going to use are lost:
+
+  ```python
+  from tinydb import TinyDB
+
+  db = TinyDB("db.json")
+
+  def documents():
+      yield {"name": "a"}
+      yield {"name": "b"}
+      raise ValueError("bad input")
+
+  try:
+      db.insert_multiple(documents())
+  except ValueError:
+      pass
+
+  db.all()                   # []
+  db.insert({"name": "c"})   # 3, expected 1
+  ```
+
+  After closing and opening the file again, the same insert would have returned 1.
+
+  The same happens for every other way an insert can fail: a document ID that is already taken, or a
+  document that the storage can't write, such as `db.insert({"a": {1}})` with the default JSON storage.
+
+  A failed `insert` or `insert_multiple` should leave nothing behind. The error should still reach the
+  caller, and the next document should get the ID it would have had without the failed call.
+source:
+  repository: https://github.com/msiemens/tinydb
+  pr: https://github.com/msiemens/tinydb/pull/658
+  issue: https://github.com/msiemens/tinydb/issues/657
+  base_commit: 00641c7f981fe63d19a05a07726c0a09eaa9e417
+  merge_commit: 74ab5f770e819570f5071f6642a7610054868536
+  fixed: '2026-12-06'
+  license: MIT
+  changes: Left out docs, CI and tool files. pytest.ini no longer asks for the coverage plugin.

@@ -28,8 +28,8 @@ The tests cover every module using `ScriptedModel`, a fake Anthropic client, and
 repos (for `import-pr`, with the GitHub API stubbed). They make no network calls and need no API
 key. `tests/test_hardening.py` replays the grading exploits found in the code audit, such as a
 workspace `pytest.py`, plugin injection through `pytest.toml`, a faked exit code, and skipped
-hidden tests. Each one must fail to pass. CI runs on Python 3.12: the test suite,
-`sandrail validate`, and both scripted baselines.
+hidden tests. Each one must fail to pass. CI runs on Linux and Windows, with
+Python 3.12 and 3.13: the test suite, `sandrail validate`, and both scripted baselines.
 
 The full suite takes a few minutes, because many tests start their own pytest. While working, run
 only the file you need, for example `python -m pytest -q tests/test_grader.py`.

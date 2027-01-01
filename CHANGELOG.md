@@ -7,6 +7,9 @@ All notable changes to Sandrail are listed here. The format follows
 ## [Unreleased]
 
 ### Added
+
+- Agents have a `search` tool that finds lines matching a regular expression, so they don't need `grep`
+  ([#2](https://github.com/KaranPatel001/sandrail/issues/2)).
 - `sandrail compare` shows the audited pass rate and its 95% Wilson interval when `audit.jsonl` exists.
 
 ## [0.5.0] - 2026-12-26

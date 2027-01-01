@@ -8,6 +8,19 @@ All notable changes to Sandrail are listed here. The format follows
 
 ### Added
 - `sandrail compare` shows the audited pass rate and its 95% Wilson interval when `audit.jsonl` exists.
+- `sandrail run --jobs N` works on several tasks at once. Without Docker, only waiting for the model
+  overlaps and commands take turns, so tasks can't fail each other's tests. With `--sandbox docker`, whole
+  tasks run side by side ([details](docs/usage.md#running-several-tasks-at-once)).
+
+### Changed
+
+- Without Docker, each task has its own temp folder.
+
+### Fixed
+
+- Without Docker, a program that an agent left running, such as a test server, kept running after its task.
+  It could hold a port and make a correct fix fail. It is now stopped before grading.
+- Ctrl-C could leave the current test run or container running.
 
 ## [0.5.0] - 2026-12-26
 

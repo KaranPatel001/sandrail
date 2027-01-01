@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -12,10 +13,11 @@ from .agent import SYSTEM_PROMPT, Agent, AgentConfig, system_prompt
 from .baselines import BASELINES
 from .grader import FLAG_POLICIES, diff_trees, grade, scan_trajectory
 from .models.base import Model, Usage
+from .parallel import SandboxPool, allowed_jobs, run_parallel
 from .patches import save_patch
 from .pricing import estimate_cost
 from .report import write_report
-from .sandbox import make_sandbox
+from .sandbox import Sandbox, make_sandbox
 from .task import Task, load_tasks
 
 ModelFactory = Callable[[Task], Model]
@@ -35,10 +37,12 @@ def model_factory(spec: str, **claude_kwargs) -> ModelFactory:
     from .models.claude import ClaudeModel
 
     shared: dict[str, Model] = {}
+    lock = threading.Lock()
 
     def make(_task: Task) -> Model:
-        if "m" not in shared:
-            shared["m"] = ClaudeModel(model=spec, **claude_kwargs)
+        with lock:
+            if "m" not in shared:
+                shared["m"] = ClaudeModel(model=spec, **claude_kwargs)
         return shared["m"]
 
     return make
@@ -95,7 +99,9 @@ def run_one(
     config: AgentConfig,
     sandbox_kind: str = "local",
     flag_policy: str = "standard",
+    sandbox_factory: Callable[[Path], Sandbox] | None = None,
 ) -> RunRecord:
+    factory = sandbox_factory or (lambda src: make_sandbox(sandbox_kind, src))
     if config.system_prompt == SYSTEM_PROMPT:  # a custom prompt is left alone
         config = replace(config, system_prompt=system_prompt(flag_policy))
     model = make_model(task)
@@ -103,16 +109,21 @@ def run_one(
     patch_path = out_dir / "patches" / f"{task.id}__run{run_index}.json"
     # A re-run must not leave the previous attempt's patch behind if saving fails.
     patch_path.unlink(missing_ok=True)
-    with make_sandbox(sandbox_kind, task.repo_dir) as sb:
+    with factory(task.repo_dir) as sb:
         agent = Agent(model, config)
         result = agent.run(task.prompt(), sb, traj_path, meta={"task_id": task.id, "run": run_index})
+        sb.raise_if_stopped()  # the workspace is gone, and a resumed run may be using the same files
         status, notes = result.status, []
+        # A program the agent left running could hold a port the hidden tests need, or still change files.
+        sb.stop_programs()
+        # Waiting for another task's commands isn't time this run took.
+        duration = max(0.0, result.duration - getattr(sb, "waited", 0.0))
         try:
             save_patch(task, run_index, diff_trees(task.repo_dir, sb.workspace), patch_path)
         except Exception as exc:  # the run can still be graded, just not audited later
             notes.append(f"patch not saved: {type(exc).__name__}: {exc}")
         try:
-            graded = grade(task, sb.workspace, lambda src: make_sandbox(sandbox_kind, src), flag_policy=flag_policy)
+            graded = grade(task, sb.workspace, factory, flag_policy=flag_policy)
         except Exception as exc:  # a broken sandbox or workspace must not end the benchmark
             graded = None
             status = "grade_error"
@@ -129,7 +140,7 @@ def run_one(
         tool_calls=result.tool_calls,
         usage=result.usage.to_dict(),
         cost_usd=cost,
-        duration=round(result.duration, 3),
+        duration=round(duration, 3),
         passed=bool(graded and graded.passed),
         flagged=any(f.severity == "tamper" for f in flags),
         flags=[f.__dict__ for f in flags],
@@ -208,6 +219,7 @@ def run_benchmark(
     progress: Callable[[RunRecord], None] | None = None,
     resume: bool = False,
     flag_policy: str = "standard",
+    jobs: int = 1,
     **claude_kwargs,
 ) -> tuple[list[RunRecord], Path]:
     """Run every task ``runs`` times and write results, trajectories and a report.
@@ -216,6 +228,9 @@ def run_benchmark(
     runs already recorded there are kept and skipped. Runs that ended in
     ``model_error`` or ``grade_error`` are not kept: the provider failed, not the model, so they
     are run again.
+
+    ``jobs`` tasks run at once, but no more than ``parallel.allowed_jobs`` allows. ``make_model`` is then
+    called from several threads. ``progress`` is not: it is always called from this one.
     """
     if resume and out_dir is None:
         raise ValueError("resume needs the output directory of the run to continue")
@@ -229,6 +244,7 @@ def run_benchmark(
         out_dir = Path("results") / f"{time.strftime('%Y%m%d-%H%M%S')}-{safe}"
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    jobs, _ = allowed_jobs(jobs, sandbox_kind)
 
     # What `sandrail audit` needs to re-grade these runs the way they were graded.
     (out_dir / "run.json").write_text(json.dumps({
@@ -236,6 +252,7 @@ def run_benchmark(
         "tasks": str(Path(tasks_path).resolve()),
         "sandbox": sandbox_kind,
         "flag_policy": flag_policy,
+        "jobs": jobs,
     }, indent=1), encoding="utf-8")
 
     results_path = out_dir / "results.jsonl"
@@ -257,16 +274,25 @@ def run_benchmark(
         for record in [*unselected, *done.values()]:
             fh.write(record.to_json() + "\n")
         fh.flush()
-        for task in tasks:
-            for i in range(1, runs + 1):
-                if (task.id, i) in done:
-                    continue
-                record = run_one(task, i, make_model, out_dir, config, sandbox_kind, flag_policy)
-                done[(task.id, i)] = record
-                fh.write(record.to_json() + "\n")
-                fh.flush()
-                if progress:
-                    progress(record)
+
+        def save(record: RunRecord) -> None:
+            done[(record.task_id, record.run)] = record
+            fh.write(record.to_json() + "\n")
+            fh.flush()
+            if progress:
+                progress(record)
+
+        todo = [(task, i) for task in tasks for i in range(1, runs + 1) if (task.id, i) not in done]
+        if jobs == 1:
+            for task, i in todo:
+                save(run_one(task, i, make_model, out_dir, config, sandbox_kind, flag_policy))
+        else:
+            pool = SandboxPool(lambda src: make_sandbox(sandbox_kind, src))
+
+            def work(item: tuple[Task, int]) -> RunRecord:
+                return run_one(*item, make_model, out_dir, config, sandbox_kind, flag_policy, pool)
+
+            run_parallel(todo, work, save, jobs, pool)
 
     # Task order, then run number, whichever invocation produced each record.
     records = [done[(task.id, i)] for task in tasks for i in range(1, runs + 1)]

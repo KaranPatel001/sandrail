@@ -162,6 +162,7 @@ class SandrailEnv:
     def _finish(self, truncated: bool, info: dict[str, Any]) -> tuple[dict[str, Any], float, bool, bool, dict[str, Any]]:
         assert self.sandbox is not None and self.task is not None
         kind = self.sandbox_kind
+        self.sandbox.stop_programs()
         result = grade(self.task, self.sandbox.workspace, lambda src: make_sandbox(kind, src),
                        flag_policy=self.flag_policy)
         self.last_grade = result

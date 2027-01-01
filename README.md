@@ -51,6 +51,7 @@ confirmed four ways to do it, and each now has a regression test:
 
 | Command | What it does |
 |---|---|
+| `sandrail run --jobs N` | Works on several tasks at once, without letting them disturb each other's tests |
 | `sandrail compare A B` | Compares runs, with confidence intervals, pass@k and per-task differences |
 | `sandrail audit DIR` | Grades saved patches again to find scores that don't hold up |
 | `sandrail signal DIR` | Shows which tasks are too hard, useful or too easy to train a model on |

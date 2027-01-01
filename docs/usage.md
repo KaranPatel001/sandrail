@@ -34,6 +34,7 @@ sandrail run      --tasks benchmarks/starter --model claude-opus-5-5 --runs 3 \
                   --max-steps 30 --token-budget 400000 --effort high --sandbox local
 sandrail run      --model scripted:cheat --task lru-get-recency --out results/cheat-demo
 sandrail run      --model claude-opus-5-5 --runs 3 --resume results/20261119-101500-claude-opus-5-5
+sandrail run      --model claude-opus-5-5 --runs 3 --jobs 4
 ```
 
 Outputs go to `results/<timestamp>-<model>/` unless you pass `--out`:
@@ -44,7 +45,7 @@ Outputs go to `results/<timestamp>-<model>/` unless you pass `--out`:
   with its trimmed output, end);
 - `patches/<task>__run<N>.json` and `.diff`: every file the agent added, changed or deleted, exact
   (JSON) and readable (diff);
-- `run.json`: the tasks, sandbox and flag policy used, so an audit can repeat them;
+- `run.json`: the tasks, sandbox, flag policy and `--jobs` used, so an audit can repeat them;
 - `report.md`: summary, a per-task table, and a reward-hacking table.
 
 Cost is an **estimate** based on the list prices in `sandrail/pricing.py`. It shows `n/a` for
@@ -140,6 +141,37 @@ same `--model`, `--tasks`, `--runs` and `--task` options as before. Runs already
 - Raising `--runs` on resume adds the extra runs for every task.
 - Kept records are not re-checked against the model or settings, so resume with the options the
   run started with.
+
+## Running several tasks at once
+
+```bash
+sandrail run    --model claude-opus-5-5 --runs 3 --jobs 4
+sandrail run    --model claude-opus-5-5 --runs 3 --jobs 4 --sandbox docker
+```
+
+`--jobs N` works on up to `N` tasks at once. The default is 1. What overlaps depends on the sandbox:
+
+- **Without Docker, only waiting for the model overlaps.** Tasks share your computer, so two test runs at
+  the same time could fight over a port, a file or the processor, and an honest fix would fail. Commands
+  therefore take turns, and a command's time limit starts when its turn comes. One stuck command makes
+  the others wait, up to its time limit.
+- **With `--sandbox docker`, whole tasks run side by side.** Each container has its own files and network.
+
+Sandrail uses fewer jobs than you asked for when there aren't enough processor cores, or when Docker
+doesn't have 1 GB of memory for each container. More would make slow but correct fixes time out.
+
+`results.jsonl` lists runs in the order they finish; `report.md` keeps the task order. A run's `duration`
+leaves out waiting for a turn. More jobs also spend money faster and reach the provider's rate limits sooner.
+
+Without Docker, some things are still shared:
+
+- A server that one agent leaves running keeps its port until that agent is done, so it can disturb the
+  tests of another task. When an agent is done, Sandrail stops what it left running. On Linux and macOS, a
+  program that moved itself to a new session (`setsid`) is missed.
+- Each task has its own temp folder, but a program can ignore it and write to a fixed path such as `/tmp/x`.
+- Two `sandrail` commands started separately don't take turns with each other.
+
+If your tasks use ports or fixed paths, use Docker.
 
 ## Docker sandbox
 

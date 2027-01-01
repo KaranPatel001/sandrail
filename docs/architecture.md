@@ -29,6 +29,8 @@ task.yaml + repo/ ──► Sandbox (temp copy) ──► Agent loop ◄──�
 | `sandrail/validate.py` | Checks the outcome of every test before and after the reference fix, and across repeats. Used by `sandrail validate` and `import-pr --validate`. |
 | `sandrail/runner.py`, `report.py`, `cli.py` | Run tasks × N, write `results.jsonl`, `trajectories/`, and `report.md`; `--resume` continues an interrupted run. |
 | `sandrail/patches.py`, `audit.py` | Save each run's patch; `sandrail audit` re-grades it and gives a verdict on the score. |
+| `sandrail/processes.py` | Starts the commands of `LocalSandbox` so that everything they start can be stopped later: process groups on Linux and macOS, a job object on Windows. Programs left running are stopped before grading and when the sandbox closes. |
+| `sandrail/parallel.py` | `--jobs`: runs tasks in threads, makes host commands take turns, limits how many run at once, and stops everything on Ctrl-C ([Running several tasks at once](usage.md#running-several-tasks-at-once)). |
 | `sandrail/stats.py`, `compare.py` | Wilson intervals, unbiased pass@k, paired bootstrap; the `sandrail compare` report. |
 | `sandrail/learning.py` | `sandrail signal`: how likely a group of attempts at each task is to hold both a pass and a fail. |
 | `sandrail/env.py` | `SandrailEnv`, the Gym-style RL environment, and `run_episode`. |

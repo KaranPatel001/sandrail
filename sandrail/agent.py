@@ -15,7 +15,7 @@ from typing import Any, Callable, TextIO
 
 from .models.base import CONTEXT_FULL, Model, ModelResponse, Usage
 from .retry import RetryPolicy, is_transient
-from .sandbox import Sandbox
+from .sandbox import Sandbox, Stopped
 from .tools import Toolbox, default_tools
 
 _PROMPT = """\
@@ -182,7 +182,7 @@ class Agent:
             while steps < cfg.max_steps:
                 steps += 1
                 try:
-                    response, attempts = self._complete(messages, tool_specs, steps, traj)
+                    response, attempts = self._complete(messages, tool_specs, steps, traj, sandbox)
                     retries += attempts - 1
                 except _ModelFailure as failure:  # provider errors end the run, not the benchmark
                     exc = failure.error
@@ -259,6 +259,9 @@ class Agent:
                 if usage.total >= cfg.token_budget:
                     status = "token_budget"
                     break
+        except Stopped:
+            traj.close()  # a resumed run may be writing this file by now
+            raise
         finally:
             duration = time.monotonic() - started
             traj.log({
@@ -294,6 +297,7 @@ class Agent:
         tool_specs: list[dict[str, Any]],
         step: int,
         traj: Trajectory,
+        sandbox: Sandbox,
     ) -> tuple[ModelResponse, int]:
         """Call the model, retrying transient errors. Returns the response and the attempts used.
 
@@ -305,8 +309,11 @@ class Agent:
         while True:
             attempt += 1
             try:
-                return self.model.complete(self.config.system_prompt, messages, tool_specs), attempt
+                response = self.model.complete(self.config.system_prompt, messages, tool_specs)
+                sandbox.raise_if_stopped()
+                return response, attempt
             except Exception as exc:
+                sandbox.raise_if_stopped()  # no retry, and nothing more in the log
                 if attempt >= policy.max_attempts or not is_transient(exc):
                     raise _ModelFailure(exc, attempt) from exc
                 delay = policy.delay(attempt, exc)
@@ -318,6 +325,7 @@ class Agent:
                     "error": f"{type(exc).__name__}: {exc}",
                 })
                 self.sleep(delay)
+                sandbox.raise_if_stopped()
 
 
 class _ModelFailure(Exception):

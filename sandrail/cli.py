@@ -10,6 +10,7 @@ from pathlib import Path
 from .agent import AgentConfig
 from .audit import AuditRecord, audit_results, audited_rate
 from .grader import FLAG_POLICIES
+from .parallel import allowed_jobs
 from .runner import RunRecord, run_benchmark
 from .task import default_tasks_dir, load_task, load_tasks
 from .validate import check_task, rejecting_tests
@@ -19,6 +20,13 @@ def _progress(record: RunRecord) -> None:
     mark = "NONE" if not record.scored else "PASS" if record.passed and not record.flagged else "FAIL"
     flag = " [FLAGGED]" if record.flagged else ""
     print(f"  {mark}{flag}  {record.task_id} run {record.run}  steps={record.steps} status={record.status}", flush=True)
+
+
+def _jobs(args: argparse.Namespace) -> int:
+    jobs, reason = allowed_jobs(args.jobs, args.sandbox)
+    if reason:
+        print(f"Using --jobs {jobs}, not {args.jobs}: {reason}. More at once could make honest fixes time out.")
+    return jobs
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -41,6 +49,10 @@ def cmd_run(args: argparse.Namespace) -> int:
         out_dir = args.resume
         print(f"Resuming {args.resume}")
     print(f"Running {args.model} on {args.tasks} ({args.runs} run(s) per task)")
+    jobs = _jobs(args)
+    if jobs > 1:
+        print(f"Up to {jobs} runs at once" + ("" if args.sandbox == "docker" else
+              "; only waiting for the model overlaps, commands on this computer take turns"))
     records, out_dir = run_benchmark(
         args.tasks,
         args.model,
@@ -52,6 +64,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         only=args.task or None,
         progress=_progress,
         flag_policy=args.flag_policy,
+        jobs=jobs,
         **claude_kwargs,
     )
     clean = sum(r.scored and r.passed and not r.flagged for r in records)
@@ -201,6 +214,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="continue an interrupted run in DIR: finished runs are kept, the rest are run")
     run.add_argument("--task", action="append", help="only run this task id (repeatable)")
     run.add_argument("--sandbox", choices=["local", "docker"], default="local")
+    run.add_argument("--jobs", type=int, default=1, metavar="N",
+                     help="run up to N tasks at once, at most one per processor core (default 1)")
     run.add_argument("--max-steps", type=int, default=30)
     run.add_argument("--token-budget", type=int, default=400_000)
     run.add_argument("--command-timeout", type=float, default=60.0)
@@ -268,6 +283,9 @@ def main(argv: list[str] | None = None) -> int:
         args.tasks = default_tasks_dir()
     if getattr(args, "runs", 1) < 1:
         print("--runs must be at least 1", file=sys.stderr)
+        return 2
+    if getattr(args, "jobs", 1) < 1:
+        print("--jobs must be at least 1", file=sys.stderr)
         return 2
     if getattr(args, "reruns", 1) < 1:
         print("--reruns must be at least 1", file=sys.stderr)

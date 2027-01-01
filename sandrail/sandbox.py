@@ -19,11 +19,14 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
+
+from .processes import ProcessTracker
 
 # Directories never copied into (or diffed out of) a workspace.
 IGNORED_DIRS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".venv", ".ruff_cache"}
@@ -45,6 +48,10 @@ ENV_ALLOWLIST = frozenset({
 _KILL_GRACE = 5.0
 # Docker reserves exit codes 125-127 for its own failures (bad flags, missing image, ...).
 DOCKER_ERROR_CODES = frozenset({125, 126, 127})
+
+
+class Stopped(BaseException):
+    """The run was stopped. Not an ``Exception``, so nothing scores it as a failure and carries on."""
 
 
 @dataclass
@@ -77,7 +84,7 @@ def copy_repo(source: Path, dest: Path) -> None:
     shutil.copytree(source, dest, ignore=_ignore, dirs_exist_ok=True)
 
 
-def scrubbed_env() -> dict[str, str]:
+def scrubbed_env(temp_dir: Path | str | None = None) -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
@@ -88,6 +95,8 @@ def scrubbed_env() -> dict[str, str]:
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONHASHSEED"] = "0"
+    if temp_dir is not None:
+        env.update(dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(temp_dir)))
     return env
 
 
@@ -100,6 +109,8 @@ class Sandbox(ABC):
         self.workspace = Path(self._tmp) / "workspace"
         self.outbox = Path(self._tmp) / f"outbox-{uuid.uuid4().hex[:12]}"
         self.outbox.mkdir()
+        self.closed = False
+        self._stopped = False
         copy_repo(self.source, self.workspace)
 
     @property
@@ -116,8 +127,22 @@ class Sandbox(ABC):
     def run(self, command: str, timeout: float = 60.0) -> CommandResult:
         """Run a shell command with the workspace as the working directory."""
 
+    def stop_programs(self) -> None:
+        """Stop programs that earlier commands left running. The workspace stays."""
+
+    def stop(self) -> None:
+        """End the running command from another thread. It and any later command raise ``Stopped``."""
+        self._stopped = True
+
+    def raise_if_stopped(self) -> None:
+        """For work that waited for something else than a command: once stopped, it must not write results."""
+        if self._stopped:
+            raise Stopped
+
     def close(self) -> None:
+        self.stop_programs()
         shutil.rmtree(self._tmp, ignore_errors=True)
+        self.closed = True
 
     def __enter__(self) -> "Sandbox":
         return self
@@ -154,27 +179,55 @@ class LocalSandbox(Sandbox):
 
     Output goes to files rather than pipes, so a background process that
     inherits the command's stdout cannot hold the call open past its timeout.
+
+    Each sandbox has its own temp folder, and closing it stops the programs its commands left running.
     """
 
+    def __init__(self, source: Path | str):
+        super().__init__(source)
+        self._temp = Path(self._tmp) / "tmp"
+        self._temp.mkdir()
+        self._programs = ProcessTracker()
+        self._running: subprocess.Popen | None = None
+        self._state = threading.Lock()
+        # Shared by sandboxes whose commands must not overlap (see parallel.py).
+        self.turn: threading.Lock | None = None
+        self.waited = 0.0
+
     def run(self, command: str, timeout: float = 60.0) -> CommandResult:
+        if self.turn is None:
+            return self._run(command, timeout)
+        asked = time.monotonic()
+        with self.turn:
+            self.waited += time.monotonic() - asked
+            return self._run(command, timeout)
+
+    def stop_programs(self) -> None:
+        self._programs.stop_all()
+
+    def stop(self) -> None:
+        with self._state:
+            super().stop()
+            if self._running is not None:
+                _kill_tree(self._running)
+
+    def _run(self, command: str, timeout: float) -> CommandResult:
         start = time.monotonic()
-        kwargs: dict = {}
-        if sys.platform != "win32":
-            kwargs["start_new_session"] = True
         log_dir = Path(self._tmp)
         tag = uuid.uuid4().hex[:8]
         out_path, err_path = log_dir / f"stdout-{tag}", log_dir / f"stderr-{tag}"
         with out_path.open("wb") as out, err_path.open("wb") as err:
-            proc = subprocess.Popen(
-                command,
-                shell=True,
-                cwd=self.workspace,
-                env=scrubbed_env(),
-                stdout=out,
-                stderr=err,
-                stdin=subprocess.DEVNULL,
-                **kwargs,
-            )
+            with self._state:
+                if self._stopped:
+                    raise Stopped
+                proc = self._running = self._programs.start(
+                    command,
+                    cwd=self.workspace,
+                    env=scrubbed_env(self._temp),
+                    stdout=out,
+                    stderr=err,
+                    stdin=subprocess.DEVNULL,
+                )
             timed_out = False
             try:
                 proc.wait(timeout=timeout)
@@ -185,6 +238,16 @@ class LocalSandbox(Sandbox):
                     proc.wait(timeout=_KILL_GRACE)
                 except subprocess.TimeoutExpired:
                     pass
+            except BaseException:  # Ctrl-C: the command is in its own group, so it didn't get the signal
+                _kill_tree(proc)
+                proc.wait()
+                raise
+            finally:
+                with self._state:
+                    self._running = None
+                self._programs.finished(proc)
+        if self._stopped:
+            raise Stopped
         stdout = _read_text(out_path)
         stderr = _read_text(err_path)
         for p in (out_path, err_path):
@@ -289,13 +352,22 @@ class DockerSandbox(Sandbox):
         ]
         return args
 
-    def _kill(self, name: str) -> None:
-        subprocess.run([self.docker, "kill", name], capture_output=True, check=False)
+    def _kill(self, name: str) -> bool:
+        return subprocess.run([self.docker, "kill", name], capture_output=True, check=False).returncode == 0
+
+    def stop(self) -> None:
+        super().stop()
+        for _ in range(10):  # a container that is still starting can't be killed yet
+            if all([self._kill(name) for name in list(self._containers)]):
+                break
+            time.sleep(0.2)
 
     def run(self, command: str, timeout: float = 60.0) -> CommandResult:
         start = time.monotonic()
         name = f"sandrail-{uuid.uuid4().hex[:12]}"
         self._containers.add(name)
+        if self._stopped:
+            raise Stopped
         try:
             proc = subprocess.run(
                 self.docker_args(command, name),
@@ -315,8 +387,13 @@ class DockerSandbox(Sandbox):
                 timed_out=True,
                 duration=time.monotonic() - start,
             )
+        except BaseException:  # Ctrl-C: ending the docker client doesn't end the container
+            self._kill(name)
+            raise
         finally:
             self._containers.discard(name)
+        if self._stopped:
+            raise Stopped
         stderr = proc.stderr or ""
         sandbox_error = False
         if proc.returncode in DOCKER_ERROR_CODES and "docker" in stderr.lower():

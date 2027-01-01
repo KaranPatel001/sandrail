@@ -40,4 +40,4 @@ env.close()
   and returns the reward, the pass/flag result, token usage and every transition. That's enough to
   collect trajectories for analysis or training.
 - **The workspace stays in place after an episode** so you can inspect it. The next `reset()` or
-  `close()` removes it.
+  `close()` removes it. Programs the agent left running are stopped before grading.
